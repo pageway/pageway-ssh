@@ -1,0 +1,22 @@
+Template: pageway-ssh/allow-openssh-install
+Type: boolean
+Default: false
+Description: Allow installation of native OpenSSH and its network listener?
+ Pageway SSH requires the native openssh-server package. Installing it may
+ immediately add a native SSH network listener, normally on TCP port 22, and
+ may create native default configuration and host keys.
+ .
+ Pageway does not rewrite existing authentication, PAM, root-login, shell,
+ host-key or firewall policies. Rejecting this question cancels installation.
+
+Template: pageway-ssh/allow-openssh-start
+Type: boolean
+Default: false
+Description: Allow starting native OpenSSH with a network listener?
+ Native OpenSSH is installed but not running. Pageway has verified its native
+ units, existing configuration, service policy and configured ports. Starting
+ it will add an SSH network listener using that existing configuration.
+ .
+ A disabled native service is enabled after a successful start. No
+ authentication, host-key or firewall settings are changed. Rejecting this
+ question cancels Pageway configuration without starting OpenSSH.

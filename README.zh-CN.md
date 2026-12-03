@@ -6,6 +6,12 @@
 
 **Everything is a page away.**
 
+[![Release](https://img.shields.io/github/v/release/pageway/pageway-ssh)](https://github.com/pageway/pageway-ssh/releases)
+[![构建工作流](https://github.com/pageway/pageway-ssh/actions/workflows/build.yml/badge.svg)](https://github.com/pageway/pageway-ssh/actions/workflows/build.yml)
+[![许可证：MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+<img src="docs/images/terminal.dark.zh-CN.png" alt="Pageway SSH 深色终端" width="920">
+
 ## 功能
 
 - 只连接这台电脑自己的 OpenSSH，不提供任意远端目标或跳板管理。
@@ -16,39 +22,53 @@
 - 支持简体中文、英文、浅色、深色和跟随系统主题。
 - 标准 `.deb` 安装包；网关以专用非 root 账户运行，每次服务启动时检测实际本机 SSH 监听端口。
 
+## 界面预览
+
+<table>
+  <tr>
+    <th>浅色登录</th>
+    <th>深色登录</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/login.zh-CN.png" alt="浅色中文登录页" width="440"></td>
+    <td><img src="docs/images/login.dark.zh-CN.png" alt="深色中文登录页" width="440"></td>
+  </tr>
+  <tr>
+    <th>终端设置</th>
+    <th>多行粘贴确认</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings.dark.zh-CN.png" alt="深色中文设置弹窗" width="440"></td>
+    <td><img src="docs/images/paste.dark.zh-CN.png" alt="深色中文多行粘贴确认" width="440"></td>
+  </tr>
+</table>
+
+断线后保留只读历史，并在原页面明确显示重连入口：
+
+<img src="docs/images/disconnected.dark.zh-CN.png" alt="深色中文断线只读终端" width="920">
+
 ## 环境要求
 
 首期面向 **Debian 12 / Ubuntu 24.04、amd64、systemd**。Debian 12 已做真实安装、升级和卸载测试；Ubuntu 24.04 的安装实机验收仍待完成。Windows 支持放在后续版本。
 
-被控机需要 Python 3.11 或更高版本及原生 OpenSSH。安装入口会通过系统包管理器处理依赖。运行时不需要 Rust、Node.js、Zig 或编译工具。
+被控机需要 Python 3.11 或更高版本；缺少原生 OpenSSH 时，apt 会在确认后安装。运行时不需要 Rust、Node.js、Zig 或编译工具。
 
 连接设备请使用支持 WebAssembly、Web Worker 和 WebSocket 的较新浏览器。系统剪贴板需要安全上下文和浏览器权限，全屏及输入法行为也取决于浏览器与设备。手机软键盘及 Windows 以外平台的永久证书信任仍需实机验收，不承诺所有设备体验一致。
 
 ## 安装
 
-从本仓库的 Releases 下载 `pageway-ssh_<版本>_amd64.tar.gz` 和 `SHA256SUMS`。首个版本发布前，可从成功运行的 GitHub Actions 下载构建产物。
-
-将文件放到同一个目录，校验并解压。以下以 `1.0.0` 为例，使用其他版本时替换文件名：
+从本仓库的 Releases 下载 `pageway-ssh_1.0.0_amd64.deb` 和 `SHA256SUMS` 到同一目录。首个版本发布前，可从成功运行的 GitHub Actions 下载构建产物；使用其他版本时替换文件名。
 
 ```bash
-sha256sum --check SHA256SUMS
-tar -xzf pageway-ssh_1.0.0_amd64.tar.gz
-cd pageway-ssh_1.0.0_amd64
-sha256sum --check SHA256SUMS
-sudo python3 install_deb.py ./pageway-ssh_1.0.0_amd64.deb
+sha256sum --check SHA256SUMS --ignore-missing
+sudo apt install ./pageway-ssh_1.0.0_amd64.deb
 ```
 
-安装入口会先检查平台、服务策略、账户归属及端口冲突，再显示 apt 安装计划并要求确认。缺少 OpenSSH 时，安装它可能新增原生 SSH 网络监听；已有但尚未启动的 SSH 也需要单独确认启动。已被屏蔽的服务、管理员自定义停用方式或异常配置会阻止安装，不会被强制覆盖。
+apt 会显示并确认依赖安装计划。缺少原生 OpenSSH 时，DEB 会通过 debconf 单独确认安装；已有但尚未启动的 OpenSSH 也需要确认后才能启动。安装或启动它可能新增原生 SSH 网络监听，通常为 TCP 22。已被屏蔽的服务、管理员自定义停用方式、端口冲突或异常配置会阻止安装，不会被强制覆盖。非交互环境没有预置所需确认时会安全失败，不会静默安装或启动 OpenSSH。
 
 Pageway **不修改已有 OpenSSH 的认证、PAM、root 登录、主机密钥或防火墙策略**，也不会自动开放网页端口。请按你的网络规则允许连接设备访问默认网页端口 `7173`。
 
-首次安装可指定其他网页监听地址：
-
-```bash
-sudo python3 install_deb.py ./pageway-ssh_1.0.0_amd64.deb --listen 0.0.0.0:7174
-```
-
-已有环境配置不会被安装入口覆盖。
+首次安装自动创建 `/etc/pageway-ssh/environment`，默认网页监听为 `0.0.0.0:7173`，安装过程不询问网页端口。需要自定义时，在安装后编辑下方配置并重启服务；升级不会覆盖管理员修改。
 
 ## 连接
 
@@ -113,15 +133,21 @@ sudo journalctl -u pageway-ssh.service -n 50 --no-pager
 
 每次网关启动都会重新检测真实 SSH 监听，默认不假定是 `22`。有多个候选端口且无法唯一确定时会报错，需显式选择；选定端口失效时不会偷偷退回 `22`。修改 SSH 端口并使原生服务生效后，重启 Pageway 服务即可。
 
-升级时下载新版本的完整交付包，重复安装步骤。已有环境配置、HTTPS 证书和专用系统账户会保留。
+升级时下载新版本并重复同一条 `apt install` 命令。已有环境配置、HTTPS 证书和专用系统账户会保留。
 
-卸载：
+普通卸载保留环境配置：
 
 ```bash
 sudo apt remove pageway-ssh
 ```
 
-`apt purge pageway-ssh` 也会保留 `/etc/pageway-ssh/environment`、`/var/lib/pageway-ssh` 中的证书与状态及专用系统账户，便于重装。不关闭原生 OpenSSH，不撤销已有防火墙规则；连接设备上已安装的证书需要自行移除。
+需要同时删除 `/etc/pageway-ssh/environment` 时使用：
+
+```bash
+sudo apt purge pageway-ssh
+```
+
+两种卸载都会保留 `/var/lib/pageway-ssh` 中的证书与状态及专用系统账户，便于重装。不关闭原生 OpenSSH，不撤销已有防火墙规则；连接设备上已安装的证书需要自行移除。
 
 ## 后续路线
 
@@ -141,5 +167,7 @@ sudo apt remove pageway-ssh
     │ 本机 TCP
 原生 OpenSSH：Linux 账户认证、PTY 与 Shell
 ```
+
+面向用户的变更记录在 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
 本项目采用 [MIT 许可证](LICENSE)。russh、xterm.js、musl 等依赖各自遵循上游许可证；安装包的 `/usr/share/doc/pageway-ssh/licenses` 保留完整第三方许可及来源信息。

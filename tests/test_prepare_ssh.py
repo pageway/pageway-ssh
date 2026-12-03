@@ -23,7 +23,6 @@ def load(name):
 
 
 prepare = load("prepare_ssh")
-installer = load("install_deb")
 builder = load("build_deb")
 
 
@@ -49,7 +48,7 @@ class FakeSystem:
         self.units = {"ssh.service": native("ssh.service", "active", "enabled"),
                       "ssh.socket": {"LoadState": "not-found"},
                       "pageway-ssh.service": {"LoadState": "not-found", "MainPID": "0"}}
-        self.packages = set(installer.DEPENDENCIES)
+        self.packages = {"python3", "openssh-server", "iproute2", "adduser", "init-system-helpers"}
         self.rows = ""
         self.process_rows = []
         self.executables = {}
@@ -59,12 +58,11 @@ class FakeSystem:
         self.config_ok = True
         self.config = "port 22\nlistenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"
         self.detect_error = False
+        self.start_during_configuration = False
         self.detected = []
         self.architecture = "amd64"
         self.unsafe = set()
         self.state = (True, 123, 124, 0o40700)
-        self.plan = "Inst pageway-ssh (0.1.0-1)\n"
-        self.apt_error = False
 
     def run(self, args, **kwargs):
         self.commands.append(list(args))
@@ -78,22 +76,16 @@ class FakeSystem:
         elif args[:2] == ["/usr/sbin/sshd", "-t"] and not self.config_ok:
             raise prepare.PreparationError("Bad SSH configuration")
         elif args[:2] == ["/usr/sbin/sshd", "-T"]:
+            if self.start_during_configuration:
+                self.units["ssh.service"] = native("ssh.service", "active", "enabled")
             output = self.config
         elif args[0] == "/usr/sbin/policy-rc.d":
             return SimpleNamespace(returncode=self.policy, stdout="", stderr="")
-        elif args[0] == "/usr/bin/apt-get":
-            if "--simulate" in args:
-                output = self.plan
-            else:
-                if self.apt_error:
-                    raise prepare.PreparationError("apt lock is held")
-                self.packages.update(installer.DEPENDENCIES)
-                self.units["ssh.service"] = native("ssh.service", "active", "enabled")
         elif args[0] == "/usr/sbin/addgroup":
             self.accounts["group"] = ["pageway-ssh", "x", "124", ""]
         elif args[0] == "/usr/sbin/adduser":
             self.accounts["passwd"] = ["pageway-ssh", "x", "123", "124", "Pageway SSH service,,,", "/var/lib/pageway-ssh", "/usr/sbin/nologin"]
-        elif args[0] == "/usr/sbin/invoke-rc.d":
+        elif args[:3] == ["/usr/bin/systemctl", "start", "ssh.service"]:
             self.units["ssh.service"]["ActiveState"] = "active"
         return SimpleNamespace(returncode=0, stdout=output, stderr="")
 
@@ -108,7 +100,7 @@ class FakeSystem:
             raise prepare.PreparationError("Unsafe root-owned path")
 
     def unit(self, name):
-        return self.units[name]
+        return dict(self.units[name])
 
     def installed(self, package):
         return package in self.packages
@@ -144,8 +136,8 @@ class FakeSystem:
 
 def mutations(fake):
     return [command for command in fake.commands if command[0] in (
-        "/usr/bin/apt-get", "/usr/sbin/invoke-rc.d", "/usr/sbin/addgroup", "/usr/sbin/adduser", "/usr/sbin/delgroup")
-        or command[:2] == ["/usr/bin/systemctl", "enable"]]
+        "/usr/bin/apt-get", "/usr/sbin/addgroup", "/usr/sbin/adduser", "/usr/sbin/delgroup")
+        or command[:2] in (["/usr/bin/systemctl", "enable"], ["/usr/bin/systemctl", "start"])]
 
 
 class FakeHostTests(unittest.TestCase):
@@ -267,6 +259,16 @@ class PreparationTests(FakeHostTests):
         with self.assertRaisesRegex(prepare.PreparationError, "masked"):
             prepare.web_port_check(self.fake, "0.0.0.0:7173")
 
+    def test_openssh_started_by_dependency_during_checks_is_reused(self):
+        inactive = native("ssh.service")
+        inactive["ControlGroup"] = ""
+        self.fake.units["ssh.service"] = inactive
+        self.fake.start_during_configuration = True
+        self.fake.process_rows = [(120, "sshd", "0::/system.slice/ssh.service\n")]
+        self.fake.executables[120] = "/usr/sbin/sshd"
+        self.assertEqual(prepare.ensure_ssh(self.fake)["port"], 22)
+        self.assertEqual(mutations(self.fake), [])
+
     def test_running_openssh_is_not_started_enabled_or_restarted(self):
         self.fake.process_rows = [(120, "sshd", "0::/system.slice/ssh.service\n")]
         self.fake.executables[120] = "/usr/sbin/sshd"
@@ -294,18 +296,18 @@ class PreparationTests(FakeHostTests):
     def test_valid_stopped_disabled_service_started_verified_then_enabled(self):
         self.fake.units["ssh.service"] = native("ssh.service")
         prepare.ensure_ssh(self.fake, allow_start=True)
-        self.assertEqual(mutations(self.fake), [["/usr/sbin/invoke-rc.d", "--disclose-deny", "ssh", "start"],
+        self.assertEqual(mutations(self.fake), [["/usr/bin/systemctl", "start", "ssh.service"],
                                                ["/usr/bin/systemctl", "enable", "ssh.service"]])
 
     def test_valid_stopped_enabled_service_only_started(self):
         self.fake.units["ssh.service"] = native("ssh.service", enabled="enabled")
         prepare.ensure_ssh(self.fake, allow_start=True)
         self.assertEqual(len(mutations(self.fake)), 1)
-        self.assertEqual(mutations(self.fake)[0][0], "/usr/sbin/invoke-rc.d")
+        self.assertEqual(mutations(self.fake)[0][0], "/usr/bin/systemctl")
 
     def test_maintainer_check_never_starts_stopped_ssh(self):
         self.fake.units["ssh.service"] = native("ssh.service")
-        with self.assertRaisesRegex(prepare.PreparationError, "installation|install_deb"):
+        with self.assertRaisesRegex(prepare.PreparationError, "confirmation"):
             prepare.ensure_ssh(self.fake)
         self.assertFalse(mutations(self.fake))
 
@@ -406,7 +408,7 @@ class PreparationTests(FakeHostTests):
         self.fake.units["ssh.service"] = native("ssh.service")
         with self.assertRaises(prepare.PreparationError):
             prepare.ensure_ssh(self.fake, allow_start=True)
-        self.assertEqual(mutations(self.fake), [["/usr/sbin/invoke-rc.d", "--disclose-deny", "ssh", "start"]])
+        self.assertEqual(mutations(self.fake), [["/usr/bin/systemctl", "start", "ssh.service"]])
         self.assertFalse(any("restart" in " ".join(command) for command in self.fake.commands))
 
     def test_start_approval_cancellation_has_no_mutation(self):
@@ -452,73 +454,63 @@ class PreparationTests(FakeHostTests):
             run.assert_not_called()
 
 
-class InstallerTests(FakeHostTests):
-    def perform(self, **kwargs):
-        with tempfile.TemporaryDirectory() as temporary:
-            package = Path(temporary) / "pageway-ssh.deb"
-            package.write_bytes(b"unit-test-double-not-a-deb")
-            with patch.object(installer, "create_environment") as create:
-                installer.install(self.fake, package, assume_yes=True, **kwargs)
-                return create
-
-    def test_missing_ssh_installed_at_entry_not_in_postinst(self):
-        self.fake.packages.remove("openssh-server")
-        self.fake.units["ssh.service"] = {"LoadState": "not-found"}
-        create = self.perform()
-        create.assert_called_once_with("0.0.0.0:7173")
-        apt = [command for command in self.fake.commands if command[0] == "/usr/bin/apt-get"]
-        self.assertEqual(len(apt), 4)
-        self.assertTrue(all("--no-remove" in command for command in apt))
-        self.assertIn("openssh-server", apt[0])
-        self.assertNotIn("update", sum(apt, []))
-
-    def test_running_ssh_install_never_restarts_it(self):
-        self.perform(listen="127.0.0.1:8181")
-        self.assertFalse(any(command[0] == "/usr/sbin/invoke-rc.d" for command in self.fake.commands))
-        self.assertFalse(any("ssh.service" in command and "enable" in command for command in self.fake.commands))
-
-    def test_initial_conflict_prevents_apt_and_config_write(self):
-        self.fake.rows = "LISTEN 0 128 *:7173 *:*"
-        with self.assertRaises(prepare.PreparationError):
-            self.perform()
-        self.assertFalse(mutations(self.fake))
-
-    def test_apt_removal_plan_is_rejected_without_install(self):
-        self.fake.plan = "Remv unrelated-package [1.0]\n"
-        with self.assertRaisesRegex(prepare.PreparationError, "removes"):
-            installer.apt_install(self.fake, ["openssh-server"], True)
-        self.assertEqual(len(self.fake.commands), 1)
-        self.assertIn("--simulate", self.fake.commands[0])
-
-    def test_apt_lock_failure_is_not_retried_or_removed(self):
-        self.fake.apt_error = True
-        with self.assertRaisesRegex(prepare.PreparationError, "lock"):
-            installer.apt_install(self.fake, ["openssh-server"], True)
-        self.assertEqual(len(self.fake.commands), 2)
-        self.assertFalse(any(command[0].endswith(("rm", "kill")) for command in self.fake.commands))
-
-    def test_configure_maintainer_has_no_apt_or_ssh_mutation(self):
+class ConfigurationTests(FakeHostTests):
+    def configure(self, confirmed=None):
+        if confirmed is not None:
+            self.fake.units["ssh.service"] = native("ssh.service")
         with patch.object(prepare, "create_environment") as create:
-            prepare.configure(self.fake)
+            prepare.configure(self.fake, debconf_start=confirmed is False, start_approved=confirmed is True)
+            return create
+
+    def test_running_ssh_configure_creates_default_environment_without_ssh_mutation(self):
+        create = self.configure()
         create.assert_called_once_with("0.0.0.0:7173")
         self.assertEqual([command[0] for command in mutations(self.fake)], ["/usr/sbin/addgroup", "/usr/sbin/adduser"])
+        self.assertFalse(any(command[0] == "/usr/bin/apt-get" for command in self.fake.commands))
+
+    def test_stopped_ssh_requires_debconf_confirmation(self):
+        self.fake.units["ssh.service"] = native("ssh.service")
+        with patch.object(prepare, "create_environment") as create:
+            with self.assertRaisesRegex(prepare.PreparationError, "confirmation"):
+                prepare.configure(self.fake)
+            create.assert_not_called()
+        self.assertFalse(mutations(self.fake))
+
+    def test_stopped_ssh_approved_start_is_verified_then_enabled(self):
+        create = self.configure(confirmed=True)
+        create.assert_called_once_with("0.0.0.0:7173")
+        self.assertEqual(mutations(self.fake)[:2], [["/usr/bin/systemctl", "start", "ssh.service"],
+                                                    ["/usr/bin/systemctl", "enable", "ssh.service"]])
+
+    def test_stopped_ssh_rejection_has_no_service_account_or_config_mutation(self):
+        self.fake.units["ssh.service"] = native("ssh.service")
+        with patch.object(prepare, "create_environment") as create:
+            with self.assertRaises(prepare.StartConfirmationRequired):
+                prepare.configure(self.fake, debconf_start=True)
+            create.assert_not_called()
+        self.assertFalse(mutations(self.fake))
+
+    def test_main_returns_confirmation_status_to_postinst(self):
+        with patch.object(prepare, "configure", side_effect=prepare.StartConfirmationRequired), \
+                patch.object(sys, "argv", ["prepare_ssh.py", "--configure", "--debconf-start"]):
+            self.assertEqual(prepare.main(), 42)
+
+    def test_web_port_conflict_prevents_ssh_start_account_and_config(self):
+        self.fake.units["ssh.service"] = native("ssh.service")
+        self.fake.rows = "LISTEN 0 128 *:7173 *:*"
+        with patch.object(prepare, "create_environment") as create:
+            with self.assertRaisesRegex(prepare.PreparationError, "occupied"):
+                prepare.configure(self.fake, debconf_start=True)
+            create.assert_not_called()
+        self.assertFalse(mutations(self.fake))
 
     def test_maintainer_policy_denial_prevents_account_or_config_writes(self):
         self.fake.files["/usr/sbin/policy-rc.d"] = ""
         self.fake.policy = 101
         with patch.object(prepare, "create_environment") as create:
             with self.assertRaisesRegex(prepare.PreparationError, "policy-rc.d"):
-                prepare.configure(self.fake)
+                prepare.configure(self.fake, debconf_start=True)
             create.assert_not_called()
-        self.assertFalse(mutations(self.fake))
-
-    def test_missing_ssh_policy_denial_prevents_apt(self):
-        self.fake.packages.remove("openssh-server")
-        self.fake.units["ssh.service"] = {"LoadState": "not-found"}
-        self.fake.files["/usr/sbin/policy-rc.d"] = ""
-        self.fake.policy = 101
-        with self.assertRaisesRegex(prepare.PreparationError, "policy-rc.d"):
-            self.perform()
         self.assertFalse(mutations(self.fake))
 
     def test_environment_creation_uses_exclusive_open_and_preserves_existing(self):
@@ -536,7 +528,7 @@ class PackagingTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.project = self.root / "project"
         (self.project / "packaging").mkdir(parents=True)
-        for name in ("detect_ssh.py", "prepare_ssh.py", "install_deb.py", "pageway-ssh.service", "preinst", "postinst", "prerm", "postrm"):
+        for name in ("detect_ssh.py", "prepare_ssh.py", "pageway-ssh.service", "config", "templates", "preinst", "postinst", "prerm", "postrm"):
             (self.project / "packaging" / name).write_bytes((PACKAGING / name).read_bytes())
         (self.project / "LICENSE").write_text("MIT License\nTest fixture attribution\n")
         for relative in ("gateway", "crates/browser-ssh"):
@@ -587,9 +579,12 @@ class PackagingTests(unittest.TestCase):
         control = (self.stage / "DEBIAN/control").read_text()
         self.assertIn("Architecture: amd64", control)
         self.assertIn("openssh-server", control)
+        self.assertIn("Pre-Depends: debconf (>= 1.5)", control)
         self.assertEqual((self.stage / "usr/bin/pageway-ssh").read_bytes(), self.binary.read_bytes())
-        for script in ("preinst", "postinst", "prerm", "postrm"):
+        self.assertFalse((self.stage / "usr/lib/pageway-ssh/install_deb.py").exists())
+        for script in ("config", "preinst", "postinst", "prerm", "postrm"):
             self.assertTrue((self.stage / "DEBIAN" / script).is_file())
+        self.assertTrue((self.stage / "DEBIAN/templates").is_file())
 
     def test_embedded_third_party_notices_are_preserved(self):
         (self.frontend.parent / "node_modules/browser-library/THIRD-PARTY-LICENSE").write_text("Embedded dependency notices")
@@ -710,18 +705,36 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(builder.BuildError, "empty"):
             self.stage_package()
 
-    def test_maintainer_scripts_only_manage_pageway_and_preserve_admin_data(self):
-        scripts = {name: (PACKAGING / name).read_text() for name in ("preinst", "postinst", "prerm", "postrm")}
+    def test_maintainer_scripts_manage_confirmation_and_purge_boundaries(self):
+        scripts = {name: (PACKAGING / name).read_text() for name in ("config", "preinst", "postinst", "prerm", "postrm")}
         for text in scripts.values():
             commands = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
             self.assertNotIn("apt-get", commands)
             self.assertNotIn("systemctl restart ssh", commands)
             self.assertNotIn("systemctl start ssh", commands)
-            self.assertNotIn("/etc/ssh/", commands)
             self.assertNotIn("ufw", commands)
             self.assertNotIn("userdel", commands)
+        self.assertIn("--configure --debconf-start", scripts["postinst"])
+        self.assertIn(". /usr/share/debconf/confmodule", scripts["postinst"])
+        self.assertIn("--configure --start-approved", scripts["postinst"])
+        self.assertIn('if [ "$status" = 42 ]', scripts["postinst"])
+        self.assertIn("db_input critical pageway-ssh/allow-openssh-start", scripts["postinst"])
+        self.assertIn("db_get pageway-ssh/allow-openssh-start", scripts["postinst"])
+        self.assertIn("allow-openssh-install", scripts["config"])
+        self.assertIn('"${0%/*}/config" configure', scripts["preinst"])
+        self.assertIn("db_fget pageway-ssh/allow-openssh-install seen", scripts["config"])
+        self.assertNotIn("db_fget", scripts["preinst"])
         self.assertIn("rm -f /run/pageway-ssh-endpoint.json", scripts["prerm"])
+        self.assertIn("rm -f /etc/pageway-ssh/environment", scripts["postrm"])
+        self.assertIn("if [ -d /etc/pageway-ssh ]", scripts["postrm"])
         self.assertNotIn("/var/lib/pageway-ssh", scripts["postrm"].split("# Preserve")[0])
+        templates = (PACKAGING / "templates").read_text()
+        self.assertEqual(templates.count("Type: boolean"), 2)
+        self.assertEqual(templates.count("Default: false"), 2)
+        self.assertEqual(templates.count("Description:"), 2)
+        self.assertNotIn("_Description:", templates)
+        self.assertIn("allow-openssh-install", templates)
+        self.assertIn("allow-openssh-start", templates)
 
 
 if __name__ == "__main__":

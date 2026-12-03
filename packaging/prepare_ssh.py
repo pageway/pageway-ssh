@@ -15,6 +15,10 @@ class PreparationError(Exception):
     pass
 
 
+class StartConfirmationRequired(Exception):
+    pass
+
+
 class System:
     def run(self, args, *, allowed=(0,), timeout=15, interactive=False):
         result = subprocess.run(args, text=True, capture_output=not interactive, timeout=timeout, check=False)
@@ -286,6 +290,9 @@ def ssh_configuration(system, requested_port):
         values = parse_environment(system.read("/etc/default/ssh"))
         if values.get("SSHD_OPTS", ""):
             raise PreparationError("Nonempty SSHD_OPTS cannot be safely interpreted; configure SSH manually.")
+    if not system.exists("/run/sshd"):
+        system.run(["/usr/bin/install", "-d", "-m", "0755", "-o", "root", "-g", "root", "/run/sshd"])
+    system.trusted("/run/sshd", directory=True)
     system.run(["/usr/sbin/sshd", "-t"])
     text = system.run(["/usr/sbin/sshd", "-T"]).stdout
     endpoints = []
@@ -310,17 +317,21 @@ def ssh_configuration(system, requested_port):
 def ensure_ssh(system, requested_port=None, allow_start=False, approve_start=None):
     service, activation = system.unit("ssh.service"), system.unit("ssh.socket")
     if not native_unit(system, "ssh.service", service):
-        raise PreparationError("Native ssh.service is missing; use the installation entry point to install OpenSSH.")
+        raise PreparationError("Native ssh.service is missing; install the native OpenSSH server package.")
+    has_socket = native_unit(system, "ssh.socket", activation)
+    ports = ssh_configuration(system, requested_port)
+    # A dependency postinst may start OpenSSH while these checks are running.
+    service, activation = system.unit("ssh.service"), system.unit("ssh.socket")
+    native_unit(system, "ssh.service", service)
     has_socket = native_unit(system, "ssh.socket", activation)
     reject_other_ssh(system, service)
-    ports = ssh_configuration(system, requested_port)
     if has_socket and activation.get("ActiveState") == "active":
         # Banner verification may activate ssh.service; never enable/start it in parallel.
         return system.detect(requested_port)
     if service.get("ActiveState") == "active":
         return system.detect(requested_port)
     if not allow_start:
-        raise PreparationError("OpenSSH is not running; use install_deb.py for explicit preparation.")
+        raise PreparationError("OpenSSH is not running; explicit confirmation is required before it can be started.")
     if service.get("ActiveState") != "inactive" or service.get("SubState") != "dead" or service.get("UnitFileState") not in ("enabled", "disabled"):
         raise PreparationError("Only an inactive, ordinary enabled/disabled native ssh.service can be started automatically.")
     if has_socket and (activation.get("ActiveState") != "inactive" or activation.get("UnitFileState") != "disabled"):
@@ -334,7 +345,7 @@ def ensure_ssh(system, requested_port=None, allow_start=False, approve_start=Non
     if approve_start is not None:
         approve_start()
     was_disabled = service["UnitFileState"] == "disabled"
-    system.run(["/usr/sbin/invoke-rc.d", "--disclose-deny", "ssh", "start"], timeout=60)
+    system.run(["/usr/bin/systemctl", "start", "ssh.service"], timeout=60)
     # A detection failure is surfaced, never repaired with restart/reconfiguration.
     endpoint = system.detect(requested_port)
     if was_disabled:
@@ -357,6 +368,10 @@ def missing_ssh_check(system):
             raise PreparationError("Default native SSH port 22 is occupied; refusing installation.")
 
 
+def start_confirmation_required():
+    raise StartConfirmationRequired()
+
+
 def create_environment(listen):
     parent = Path("/etc/pageway-ssh")
     parent.mkdir(mode=0o755, exist_ok=True)
@@ -370,12 +385,13 @@ def create_environment(listen):
         stream.write(f"# Pageway SSH service configuration. Existing files are never overwritten.\nPAGEWAY_LISTEN={listen}\n# PAGEWAY_SSH_PORT=22\n")
 
 
-def configure(system):
+def configure(system, debconf_start=False, start_approved=False):
     preflight_platform(system)
     listen, port = settings(system)
     identity(system)
     web_port_check(system, listen)
-    ensure_ssh(system, port)
+    approval = start_confirmation_required if debconf_start else None
+    ensure_ssh(system, port, allow_start=debconf_start or start_approved, approve_start=approval)
     policy_check(system, "pageway-ssh")
     identity(system, create=True)
     create_environment(listen)
@@ -383,18 +399,22 @@ def configure(system):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--configure", action="store_true", help="Maintainer-script mode: no apt and no SSH start/enable")
+    parser.add_argument("--configure", action="store_true", help="Maintainer-script configuration; never invokes apt")
+    parser.add_argument("--debconf-start", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--start-approved", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     system = System()
     try:
         if args.configure:
-            configure(system)
+            configure(system, debconf_start=args.debconf_start, start_approved=args.start_approved)
         else:
             preflight_platform(system)
             listen, port = settings(system)
             identity(system)
             web_port_check(system, listen)
             ensure_ssh(system, port)
+    except StartConfirmationRequired:
+        return 42
     except (PreparationError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(str(error), file=sys.stderr)
         return 1

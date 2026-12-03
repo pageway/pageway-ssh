@@ -14,6 +14,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPENDENCIES = "python3 (>= 3.11), openssh-server, iproute2, adduser, init-system-helpers, systemd"
+PRE_DEPENDS = "debconf (>= 1.5)"
 NOTICE = re.compile(r"^(?:(?:third[._ -]?party[._ -]?)?(?:licen[cs]es?|notices?)|copying|copyright|authors)(?:$|[._-])", re.I)
 
 
@@ -209,7 +210,7 @@ def stage_package(stage, project, binary, frontend, version, cargo_registry, lib
         raise BuildError("Package staging directory must be empty.")
     copy_file(binary, stage / "usr/bin/pageway-ssh", 0o755)
     copy_tree(frontend, stage / "usr/share/pageway-ssh/web")
-    for name in ("detect_ssh.py", "prepare_ssh.py", "install_deb.py"):
+    for name in ("detect_ssh.py", "prepare_ssh.py"):
         copy_file(project / "packaging" / name, stage / "usr/lib/pageway-ssh" / name, 0o755)
     copy_file(project / "packaging/pageway-ssh.service", stage / "lib/systemd/system/pageway-ssh.service")
     copy_file(project / "LICENSE", stage / "usr/share/doc/pageway-ssh/copyright")
@@ -220,12 +221,13 @@ def stage_package(stage, project, binary, frontend, version, cargo_registry, lib
     (control / "control").write_text(
         f"Package: pageway-ssh\nVersion: {version}\nArchitecture: amd64\n"
         f"Section: net\nPriority: optional\nMaintainer: {maintainer}\n"
-        f"Depends: {DEPENDENCIES}\nInstalled-Size: {installed_size}\n"
+        f"Depends: {DEPENDENCIES}\nPre-Depends: {PRE_DEPENDS}\nInstalled-Size: {installed_size}\n"
         "Description: Unprivileged browser gateway to local OpenSSH\n"
-        " Self-contained browser SSH client and Linux gateway. Native OpenSSH\n"
-        " must be prepared explicitly by the installation entry point.\n", encoding="utf-8")
-    for name in ("preinst", "postinst", "prerm", "postrm"):
+        " Self-contained browser SSH client and Linux gateway. Installs and starts\n"
+        " native OpenSSH only after explicit debconf confirmation and safety checks.\n", encoding="utf-8")
+    for name in ("config", "preinst", "postinst", "prerm", "postrm"):
         copy_file(project / "packaging" / name, control / name, 0o755)
+    copy_file(project / "packaging/templates", control / "templates")
     # Environment and CA/state are deliberately not shipped or package-owned.
     for directory in (stage, *[item for item in stage.rglob("*") if item.is_dir()]):
         directory.chmod(0o755)

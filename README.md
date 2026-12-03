@@ -6,6 +6,12 @@ Bring this Linux computer's terminal into your browser. The gateway runs on the 
 
 **Everything is a page away.**
 
+[![Release](https://img.shields.io/github/v/release/pageway/pageway-ssh)](https://github.com/pageway/pageway-ssh/releases)
+[![Build workflow](https://github.com/pageway/pageway-ssh/actions/workflows/build.yml/badge.svg)](https://github.com/pageway/pageway-ssh/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+<img src="docs/images/terminal.dark.png" alt="Pageway SSH dark terminal" width="920">
+
 ## Features
 
 - Connects only to this computer's native OpenSSH, not arbitrary remote hosts or jump servers.
@@ -16,39 +22,53 @@ Bring this Linux computer's terminal into your browser. The gateway runs on the 
 - English and Simplified Chinese; light, dark, and system themes.
 - Standard `.deb` package. The gateway runs as a dedicated unprivileged account and detects the actual local SSH listener at every service start.
 
+## Interface preview
+
+<table>
+  <tr>
+    <th>Light sign-in</th>
+    <th>Dark sign-in</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/login.png" alt="Light English sign-in page" width="440"></td>
+    <td><img src="docs/images/login.dark.png" alt="Dark English sign-in page" width="440"></td>
+  </tr>
+  <tr>
+    <th>Terminal settings</th>
+    <th>Multiline paste confirmation</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings.dark.png" alt="Dark English settings dialog" width="440"></td>
+    <td><img src="docs/images/paste.dark.png" alt="Dark English multiline paste confirmation" width="440"></td>
+  </tr>
+</table>
+
+A disconnected session keeps its read-only history and shows an explicit reconnect action on the same page:
+
+<img src="docs/images/disconnected.dark.png" alt="Dark English disconnected read-only terminal" width="920">
+
 ## Requirements
 
 The first release targets **Debian 12 / Ubuntu 24.04, amd64, systemd**. Installation, upgrade, and removal have been tested on a real Debian 12 host; real-machine installation acceptance on Ubuntu 24.04 is still pending. Windows support is planned for a later release.
 
-The host needs Python 3.11 or newer and native OpenSSH. The installation entry point handles dependencies through the system package manager. Rust, Node.js, Zig, and build tools are not needed at runtime.
+The host needs Python 3.11 or newer. If native OpenSSH is missing, apt installs it after confirmation. Rust, Node.js, Zig, and build tools are not needed at runtime.
 
 Use a recent browser supporting WebAssembly, Web Workers, and WebSockets. System clipboard access requires a secure context and browser permission. Full screen and input methods depend on the browser and device. Mobile keyboards and permanent certificate trust on platforms other than Windows still need real-device acceptance; uniform behavior across all devices is not promised.
 
 ## Install
 
-Download `pageway-ssh_<version>_amd64.tar.gz` and `SHA256SUMS` from this repository's Releases. Before the first release is published, build artifacts are available from successful GitHub Actions runs.
-
-Place the files together, verify, and extract them. This example uses `1.0.0`; replace the filenames for another version:
+Download `pageway-ssh_1.0.0_amd64.deb` and `SHA256SUMS` from this repository's Releases into the same directory. Before the first release is published, build artifacts are available from successful GitHub Actions runs. Replace the filenames for another version.
 
 ```bash
-sha256sum --check SHA256SUMS
-tar -xzf pageway-ssh_1.0.0_amd64.tar.gz
-cd pageway-ssh_1.0.0_amd64
-sha256sum --check SHA256SUMS
-sudo python3 install_deb.py ./pageway-ssh_1.0.0_amd64.deb
+sha256sum --check SHA256SUMS --ignore-missing
+sudo apt install ./pageway-ssh_1.0.0_amd64.deb
 ```
 
-The entry point checks the platform, service policy, account ownership, and port conflicts before displaying an apt plan for approval. Installing missing OpenSSH may introduce a native SSH network listener; starting an existing inactive SSH service also requires explicit approval. Masked services, custom administrator disabling mechanisms, and invalid configuration block installation rather than being forcibly overridden.
+apt displays and confirms the dependency plan. If native OpenSSH is missing, the DEB uses debconf to confirm its installation separately; an installed but inactive OpenSSH service also requires confirmation before it can be started. Installing or starting it may introduce a native SSH network listener, normally on TCP port 22. Masked services, custom administrator disabling mechanisms, port conflicts, and invalid configuration block installation rather than being forcibly overridden. A noninteractive environment without the required preseeded confirmations fails safely instead of silently installing or starting OpenSSH.
 
 Pageway **does not change existing OpenSSH authentication, PAM, root-login policy, host keys, or firewall rules**. It does not open the web port automatically. Allow the connecting devices to reach the default web port, `7173`, according to your network policy.
 
-A different web listener can be selected on first installation:
-
-```bash
-sudo python3 install_deb.py ./pageway-ssh_1.0.0_amd64.deb --listen 0.0.0.0:7174
-```
-
-Existing environment configuration is never overwritten by the installation entry point.
+First installation creates `/etc/pageway-ssh/environment` with the default web listener `0.0.0.0:7173`; the installer does not ask for a web port. To customize it, edit the configuration below after installation and restart the service. Upgrades never overwrite administrator changes.
 
 ## Connect
 
@@ -113,15 +133,21 @@ sudo journalctl -u pageway-ssh.service -n 50 --no-pager
 
 Every gateway start detects the actual local SSH listener; port `22` is not assumed. Ambiguous listeners require an explicit selection. An unavailable selected port never silently falls back to `22`. After making a native SSH port change effective, restart Pageway to detect it.
 
-To upgrade, download the complete new delivery bundle and repeat installation. Existing environment configuration, HTTPS certificates, and the dedicated system account are retained.
+To upgrade, download the new version and repeat the same `apt install` command. Existing environment configuration, HTTPS certificates, and the dedicated system account are retained.
 
-Uninstall with:
+Ordinary removal preserves the environment configuration:
 
 ```bash
 sudo apt remove pageway-ssh
 ```
 
-Even `apt purge pageway-ssh` retains `/etc/pageway-ssh/environment`, certificates and state in `/var/lib/pageway-ssh`, and the dedicated system account for reinstallation. Removal does not stop native OpenSSH or undo existing firewall rules. Remove installed certificates on connecting devices yourself if no longer needed.
+To remove `/etc/pageway-ssh/environment` as well:
+
+```bash
+sudo apt purge pageway-ssh
+```
+
+Both forms retain certificates and state in `/var/lib/pageway-ssh` and the dedicated system account for reinstallation. Removal does not stop native OpenSSH or undo existing firewall rules. Remove installed certificates on connecting devices yourself if no longer needed.
 
 ## Roadmap
 
@@ -141,5 +167,7 @@ Local unprivileged Rust gateway: fixed local endpoint byte forwarding
     | Local TCP
 Native OpenSSH: Linux account authentication, PTY, and shell
 ```
+
+User-facing changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
 This project is [MIT licensed](LICENSE). Dependencies such as russh, xterm.js, and musl retain their upstream licenses. The package includes full third-party notices and provenance in `/usr/share/doc/pageway-ssh/licenses`.

@@ -1,0 +1,102 @@
+#!/bin/sh
+set -eu
+. /usr/share/debconf/confmodule
+
+case "$1" in
+    configure|reconfigure) ;;
+    *) exit 0 ;;
+esac
+
+# Use only essential tools and debconf; apt may run this before dependencies are configured.
+test "$(id -u)" = 0
+. /etc/os-release
+case "$ID:$VERSION_ID" in debian:12|ubuntu:24.04) ;; *)
+    printf '%s\n' 'Only Debian 12 / Ubuntu 24.04 are in the controlled installation scope.' >&2
+    exit 1 ;;
+esac
+test "$(dpkg --print-architecture)" = amd64
+test "$(uname -m)" = x86_64
+test -d /run/systemd/system
+test "$(readlink /proc/1/exe)" = /usr/lib/systemd/systemd || test "$(readlink /proc/1/exe)" = /lib/systemd/systemd
+systemctl show --property=Version --value >/dev/null
+
+port_listening() {
+    port_hex=$(printf '%04X' "$1")
+    for table in /proc/net/tcp /proc/net/tcp6; do
+        [ -r "$table" ] || continue
+        while read -r slot local_address remote_address state remainder; do
+            if [ "$state" = 0A ]; then
+                case "$local_address" in
+                    *:"$port_hex") return 0 ;;
+                esac
+            fi
+        done < "$table"
+    done
+    return 1
+}
+
+package_installed() {
+    [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" = installed ]
+}
+
+package_files_present() {
+    status=$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)
+    case "$status" in
+        unpacked|half-installed|half-configured|installed|triggers-awaited|triggers-pending) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+if [ -z "${2:-}" ] && port_listening 7173; then
+    printf '%s\n' 'Web port 7173 is already occupied; installation is cancelled.' >&2
+    exit 1
+fi
+
+if ! package_installed openssh-server; then
+    for package in dropbear dropbear-bin tinyssh lsh-server; do
+        if package_installed "$package"; then
+            printf 'Other SSH implementation installed (%s); automatic preparation is refused.\n' "$package" >&2
+            exit 1
+        fi
+    done
+    if ! package_files_present openssh-server; then
+        for unit in ssh.service ssh.socket; do
+            load_state=$(systemctl show --property=LoadState --value "$unit")
+            if [ "$load_state" != not-found ]; then
+                printf '%s\n' 'SSH units exist without an installed native OpenSSH package; manual review required.' >&2
+                exit 1
+            fi
+        done
+        for path in /etc/ssh/sshd_config /etc/ssh/sshd_not_to_be_run /etc/default/ssh /etc/init.d/ssh /etc/ssh/sshd_config.d/*; do
+            if [ -e "$path" ]; then
+                printf '%s\n' 'Existing SSH configuration without an installed package requires administrator review.' >&2
+                exit 1
+            fi
+        done
+    fi
+    if [ -x /usr/sbin/policy-rc.d ] && ! /usr/sbin/policy-rc.d ssh start; then
+        printf '%s\n' 'policy-rc.d does not permit starting ssh; no override is attempted.' >&2
+        exit 1
+    fi
+    if port_listening 22; then
+        printf '%s\n' 'Default native SSH port 22 is occupied; refusing installation.' >&2
+        exit 1
+    fi
+    db_fget pageway-ssh/allow-openssh-install seen || true
+    if [ "$RET" = true ]; then
+        db_get pageway-ssh/allow-openssh-install
+    else
+        RET=false
+    fi
+    if [ "$RET" != true ]; then
+        db_fset pageway-ssh/allow-openssh-install seen false
+        db_input critical pageway-ssh/allow-openssh-install || true
+        db_go || true
+        db_get pageway-ssh/allow-openssh-install
+    fi
+    if [ "$RET" != true ]; then
+        printf '%s\n' 'Native OpenSSH installation was not confirmed; installation is cancelled.' >&2
+        exit 1
+    fi
+fi
+exit 0

@@ -2,8 +2,27 @@
 set -eu
 case "$1" in
     configure)
-        # No apt, no ssh.service start/restart/enable, and no SSH configuration writes.
-        /usr/bin/python3 /usr/lib/pageway-ssh/prepare_ssh.py --configure
+        # No apt, SSH configuration writes, or unconfirmed OpenSSH start.
+        . /usr/share/debconf/confmodule
+        set +e
+        /usr/bin/python3 /usr/lib/pageway-ssh/prepare_ssh.py --configure --debconf-start
+        status=$?
+        set -e
+        if [ "$status" = 42 ]; then
+            db_fset pageway-ssh/allow-openssh-start seen false
+            db_input critical pageway-ssh/allow-openssh-start || true
+            db_go || true
+            db_get pageway-ssh/allow-openssh-start
+            approved=$RET
+            db_stop
+            if [ "$approved" != true ]; then
+                printf '%s\n' 'Native OpenSSH start was not confirmed; no service was started.' >&2
+                exit 1
+            fi
+            /usr/bin/python3 /usr/lib/pageway-ssh/prepare_ssh.py --configure --start-approved
+        elif [ "$status" -ne 0 ]; then
+            exit "$status"
+        fi
         if deb-systemd-helper --quiet was-enabled pageway-ssh.service; then
             deb-systemd-helper enable pageway-ssh.service >/dev/null
         else

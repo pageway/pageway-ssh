@@ -14,6 +14,10 @@ case "$1" in
         test -d /run/systemd/system
         test "$(readlink /proc/1/exe)" = /usr/lib/systemd/systemd || test "$(readlink /proc/1/exe)" = /lib/systemd/systemd
         systemctl show --property=Version --value >/dev/null
+        if [ "$(dpkg-query -W -f='${db:Status-Status}' openssh-server 2>/dev/null || true)" != installed ]; then
+            # Without apt-utils, apt can delay config until after dependencies are configured.
+            "${0%/*}/config" configure "${2:-}"
+        fi
         ;;
 esac
 exit 0

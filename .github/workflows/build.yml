@@ -51,36 +51,31 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           cargo test --manifest-path gateway/Cargo.toml --locked
-      - name: Build WASM, frontend, static gateway, and delivery bundle
+      - name: Build WASM, frontend, static gateway, and DEB package
         run: bash packaging/build.sh
+      - name: Generate and preview bilingual release notes
+        run: |
+          python3 packaging/release_notes.py dist/release-notes.md
+          cat dist/release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Check delivery contents
         run: |
           python3 - <<'PY'
-          import pathlib, tarfile
+          import pathlib
           version = pathlib.Path('VERSION').read_text().strip()
-          name = f'pageway-ssh_{version}_amd64'
-          expected = {'SHA256SUMS', f'{name}.deb', 'install_deb.py', 'prepare_ssh.py', 'detect_ssh.py'}
-          with tarfile.open(f'dist/{name}.tar.gz') as archive:
-              files = set()
-              for member in archive.getmembers():
-                  if member.name == name and member.isdir():
-                      continue
-                  path = pathlib.PurePosixPath(member.name)
-                  if not member.isfile() or path.parent != pathlib.PurePosixPath(name):
-                      raise SystemExit(f'Unexpected delivery member: {member.name}')
-                  if member.uid != 0 or member.gid != 0 or member.mode & 0o022:
-                      raise SystemExit(f'Unsafe delivery ownership or mode: {member.name}')
-                  files.add(path.name)
-              if files != expected:
-                  raise SystemExit(f'Incorrect delivery contents: {files}')
+          name = f'pageway-ssh_{version}_amd64.deb'
+          files = {path.name for path in pathlib.Path('dist').iterdir() if path.is_file()}
+          expected = {'SHA256SUMS', name, 'release-notes.md'}
+          if files != expected:
+              raise SystemExit(f'Incorrect delivery contents: {files}')
           PY
           (cd dist && sha256sum --check SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:
           name: pageway-ssh-linux-amd64
           path: |
-            dist/*.tar.gz
+            dist/*.deb
             dist/SHA256SUMS
+            dist/release-notes.md
           if-no-files-found: error
           retention-days: 14
 
@@ -100,5 +95,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS \
-            --verify-tag --title "Pageway SSH $GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/SHA256SUMS \
+            --verify-tag --title "Pageway SSH $GITHUB_REF_NAME" --notes-file dist/release-notes.md
