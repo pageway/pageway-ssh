@@ -599,10 +599,14 @@ class PackagingTests(unittest.TestCase):
     def test_git_dependency_notices_and_provenance_are_collected(self):
         revision = "a" * 40
         source_id = f"git+https://github.com/pageway/russh?rev={revision}#{revision}"
-        source = self.root / "git-checkout"
-        source.mkdir()
+        checkout = self.root / "git-checkout"
+        source = checkout / "crates/fixture"
+        source.mkdir(parents=True)
+        (checkout / ".git").mkdir()
+        (checkout / ".cargo-ok").write_text("")
         (source / "Cargo.toml").write_text('[package]\nname="fixture-git"\nversion="2.0.0"\nlicense="Apache-2.0"\n')
-        (source / "LICENSE").write_text("Git fixture attribution and license\n")
+        (checkout / "LICENSE-APACHE").write_text("Git fixture attribution and license\n")
+        (source / "LICENSE-APACHE").symlink_to(Path("..") / ".." / "LICENSE-APACHE")
         lock = self.project / "crates/browser-ssh/Cargo.lock"
         lock.write_text(lock.read_text() + f'[[package]]\nname = "fixture-git"\nversion = "2.0.0"\nsource = "{source_id}"\n')
         metadata = {"packages": [{"name": "fixture-git", "version": "2.0.0", "source": source_id,
@@ -611,10 +615,25 @@ class PackagingTests(unittest.TestCase):
             self.stage_package()
         self.assertEqual(run.call_count, 2)
         self.assertIn("--locked", run.call_args.args[0])
-        self.assertTrue((self.stage / "usr/share/doc/pageway-ssh/licenses/rust/fixture-git-2.0.0/LICENSE").is_file())
+        copied = self.stage / "usr/share/doc/pageway-ssh/licenses/rust/fixture-git-2.0.0/LICENSE-APACHE"
+        self.assertEqual(copied.read_text(), "Git fixture attribution and license\n")
+        self.assertFalse(copied.is_symlink())
         index = json.loads((self.stage / "usr/share/doc/pageway-ssh/licenses/index.json").read_text())
         git_entry = next(item for item in index if item["name"] == "fixture-git")
         self.assertEqual(git_entry["source"], source_id)
+
+    def test_notice_symlink_cannot_escape_cargo_git_checkout(self):
+        checkout = self.root / "git-checkout"
+        checkout.mkdir()
+        (checkout / ".git").mkdir()
+        (checkout / ".cargo-ok").write_text("")
+        outside = self.root / "outside-LICENSE"
+        outside.write_text("Outside the trusted checkout")
+        (checkout / "LICENSE").symlink_to(outside)
+        with self.assertRaisesRegex(builder.BuildError, "inside its Cargo Git checkout"):
+            builder.notice_files(checkout, checkout)
+        with self.assertRaisesRegex(builder.BuildError, "not allowed outside"):
+            builder.notice_files(checkout)
 
     def test_dpkg_deb_invocation_is_build_only_with_root_ownership(self):
         output = self.root / "pageway-ssh.deb"

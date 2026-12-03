@@ -67,31 +67,52 @@ def copy_tree(source, target):
             raise BuildError(f"Nonregular package asset: {item}")
 
 
-def notice_files(source):
+def cargo_checkout_root(source):
+    for candidate in (source, *source.parents):
+        if (candidate / ".cargo-ok").is_file() and (candidate / ".git").is_dir():
+            return candidate
+    return None
+
+
+def resolved_notice(path, checkout_root):
+    if not path.is_symlink():
+        return path
+    if checkout_root is None:
+        raise BuildError(f"Symlinked third-party notice is not allowed outside a Cargo Git checkout: {path}")
+    try:
+        resolved = path.resolve(strict=True)
+        root = checkout_root.resolve(strict=True)
+    except OSError as error:
+        raise BuildError(f"Unresolvable third-party notice symlink: {path}") from error
+    if not resolved.is_relative_to(root) or not resolved.is_file():
+        raise BuildError(f"Third-party notice symlink must resolve to a regular file inside its Cargo Git checkout: {path}")
+    return resolved
+
+
+def notice_files(source, checkout_root=None):
     found = []
     for parent, directories, files in os.walk(source, followlinks=False):
         directories[:] = sorted(name for name in directories if name not in ("node_modules", "target", ".git"))
         for name in sorted(files):
             if NOTICE.match(name):
                 path = Path(parent) / name
-                if path.is_symlink():
-                    raise BuildError(f"Symlinked third-party notice: {path}")
-                if path.stat().st_size:
+                if resolved_notice(path, checkout_root).stat().st_size:
                     found.append(path)
     return found
 
 
-def copy_notices(source, destination, fallback=None):
+def copy_notices(source, destination, fallback=None, checkout_root=None):
     source = Path(source)
-    notices = notice_files(source) if source.is_dir() else []
+    notices = notice_files(source, checkout_root) if source.is_dir() else []
     if not notices and fallback is not None and fallback.is_dir():
         source = fallback
+        checkout_root = None
         notices = notice_files(source)
     if not notices:
         suggestion = f"; provide full upstream notices in {fallback}" if fallback is not None else "; supply the licensed source tree or --extra-licenses"
         raise BuildError(f"No third-party license text found in {source}{suggestion}.")
     for notice in notices:
-        copy_file(notice, destination / notice.relative_to(source))
+        copy_file(resolved_notice(notice, checkout_root), destination / notice.relative_to(source))
 
 
 def collect_licenses(project, frontend, cargo_registry, libc_license, destination, extra=None):
@@ -131,6 +152,7 @@ def collect_licenses(project, frontend, cargo_registry, libc_license, destinatio
         if len(candidates) > 1 or (not candidates and (fallback is None or not fallback.is_dir())):
             raise BuildError(f"Need one cached source for {name} {version} or full upstream notices via --extra-licenses/rust/{name}-{version}.")
         source = candidates[0] if candidates else fallback
+        checkout_root = cargo_checkout_root(source) if candidates and not crate_source.startswith("registry+") else None
         metadata = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))["package"] if (source / "Cargo.toml").is_file() else {}
         target = destination / "rust" / f"{name}-{version}"
         license_file = metadata.get("license-file")
@@ -139,8 +161,8 @@ def collect_licenses(project, frontend, cargo_registry, libc_license, destinatio
             if not path.resolve().is_relative_to(source.resolve()):
                 raise BuildError("Crate license-file escapes source directory.")
             copy_file(path, target / license_file)
-        if notice_files(source) or not license_file:
-            copy_notices(source, target, fallback)
+        if notice_files(source, checkout_root) or not license_file:
+            copy_notices(source, target, fallback, checkout_root)
         index.append({"kind": "rust", "name": name, "version": version, "source": crate_source,
                       "license": metadata.get("license", "see supplied notices"), "authors": metadata.get("authors", []),
                       "repository": metadata.get("repository")})
