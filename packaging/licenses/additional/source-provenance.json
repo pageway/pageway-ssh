@@ -1,0 +1,77 @@
+[
+  {
+    "package": "asn1-rs-impl-0.2.0",
+    "repository": "https://github.com/rusticata/asn1-rs.git",
+    "license": "MIT/Apache-2.0",
+    "revision": "a20e5f7319c896737ad0f2557037817b91ad854f"
+  },
+  {
+    "package": "delegate-0.13.5",
+    "repository": "https://github.com/kobzol/rust-delegate",
+    "license": "MIT OR Apache-2.0",
+    "revision": "b129d4cbf4cc499eff7743365dcb0fe5d8d2e820"
+  },
+  {
+    "package": "pageant-0.2.5",
+    "repository": "https://github.com/warp-tech/russh",
+    "license": "Apache-2.0",
+    "revision": "183a22e8f8f490fa09b6eb7bd044ef99d8c4414f"
+  },
+  {
+    "package": "russh-0.65.4",
+    "repository": "https://github.com/warp-tech/russh",
+    "license": "Apache-2.0",
+    "revision": "4977b1afba8802137ac93f3e2c8bf916c35f437c"
+  },
+  {
+    "package": "russh-cryptovec-0.62.0",
+    "repository": "https://github.com/warp-tech/russh",
+    "license": "Apache-2.0",
+    "revision": "907c732562c5732aad6c140dba958eafddc41ba0"
+  },
+  {
+    "package": "russh-util-0.52.0",
+    "repository": "https://github.com/warp-tech/russh",
+    "license": "Apache-2.0",
+    "revision": "3d09c20c52a542ffa327723d3a44cb1edd9b0ca4"
+  },
+  {
+    "package": "valuable-0.1.1",
+    "repository": "https://github.com/tokio-rs/valuable",
+    "license": "MIT",
+    "revision": "9efc29b6e58cef28f6566a47aa7e142a55fead77"
+  },
+  {
+    "package": "yasna-0.5.2",
+    "repository": "https://github.com/qnighy/yasna.rs",
+    "license": "MIT OR Apache-2.0",
+    "revision": "b7e65f9a4c317494cce2d18ea02b3d6eaaea7985"
+  },
+  {
+    "package": "zerocopy-derive-0.8.66",
+    "repository": "https://github.com/google/zerocopy",
+    "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
+    "revision": "6ad9091bae1e9e2d7007c3c77ee85a3386e688e2"
+  },
+  {
+    "package": "@rolldown/binding-win32-x64-msvc",
+    "version": "1.3.4",
+    "repository": "https://github.com/rolldown/rolldown",
+    "license": "MIT",
+    "notice_source": "Matching rolldown 1.3.4 package LICENSE and THIRD-PARTY-LICENSE"
+  },
+  {
+    "package": "@rolldown/binding-linux-x64-gnu",
+    "version": "1.3.4",
+    "repository": "https://github.com/rolldown/rolldown",
+    "license": "MIT",
+    "notice_source": "Matching rolldown 1.3.4 package LICENSE and THIRD-PARTY-LICENSE; locked Linux binding archive integrity verified"
+  },
+  {
+    "package": "@rolldown/binding-linux-x64-musl",
+    "version": "1.3.4",
+    "repository": "https://github.com/rolldown/rolldown",
+    "license": "MIT",
+    "notice_source": "Matching rolldown 1.3.4 package LICENSE and THIRD-PARTY-LICENSE; locked Linux binding archive integrity verified"
+  }
+]

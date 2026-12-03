@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Pageway SSH</title><link rel="icon" href="/pageway-logo.svg" type="image/svg+xml" /><link rel="stylesheet" href="/trust.css" /><script src="/trust.js" defer></script></head>
+<body>
+<main class="dialog" aria-labelledby="dialog-title">
+  <div class="titlebar"><img src="/pageway-logo.svg" width="18" height="18" alt="" /><span>Pageway SSH</span></div>
+  <section id="checking" class="body"><div class="wait"><span class="spinner" aria-hidden="true"></span><span data-zh="正在检查 HTTPS 证书是否已受信任…" data-en="Checking whether the HTTPS certificate is trusted…">正在检查 HTTPS 证书是否已受信任…</span></div></section>
+  <section id="identity" class="body" hidden>
+    <h1 id="dialog-title" data-zh="无法验证这台电脑的 HTTPS 身份。是否仍要连接？" data-en="This PC’s HTTPS identity cannot be verified. Connect anyway?">无法验证这台电脑的 HTTPS 身份。是否仍要连接？</h1>
+    <p data-zh="浏览器尚未信任这台电脑的本机证书，请确认电脑名称、地址和指纹。" data-en="Your browser does not yet trust this PC’s local certificate. Confirm the PC name, address and fingerprint.">浏览器尚未信任这台电脑的本机证书，请确认电脑名称、地址和指纹。</p>
+    <dl class="facts"><dt data-zh="电脑名称" data-en="PC name">电脑名称</dt><dd id="host"></dd><dt data-zh="地址" data-en="Address">地址</dt><dd id="address"></dd></dl>
+    <details><summary data-zh="查看证书" data-en="View certificate">查看证书</summary><div class="certificate"><span data-zh="颁发者：Pageway SSH 本机根证书（仅用于本机名和私网地址）" data-en="Issuer: Pageway SSH local root CA (restricted to this PC’s name and private addresses)">颁发者：Pageway SSH 本机根证书（仅用于本机名和私网地址）</span><br /><span data-zh="SHA-256 指纹：" data-en="SHA-256 fingerprint:">SHA-256 指纹：</span><code id="fingerprint">—</code><a href="/pageway/ca.cer" data-zh="下载证书文件" data-en="Download certificate file">下载证书文件</a></div></details>
+    <div class="actions"><button id="trust" class="button" type="button" data-zh="永久信任并连接" data-en="Trust permanently and connect">永久信任并连接</button><button id="once" class="button secondary" type="button" data-zh="仅本次继续" data-en="Continue this time only">仅本次继续</button></div>
+    <p class="hint" data-zh="永久信任需要在系统或浏览器中安装证书。“仅本次继续”需要在浏览器警告页选择“高级 → 继续前往”；浏览器可能再次询问。HTTPS 信任与稍后的 SSH 主机密钥确认是两件事。" data-en="Permanent trust requires installing the certificate in your OS or browser. For one-time access, choose Advanced → Proceed on the browser warning; the browser may ask again. HTTPS trust and the SSH host key confirmation that follows are separate.">永久信任需要在系统或浏览器中安装证书。“仅本次继续”需要在浏览器警告页选择“高级 → 继续前往”；浏览器可能再次询问。HTTPS 信任与稍后的 SSH 主机密钥确认是两件事。</p>
+    <p class="limited"><a href="/?limited=1" data-zh="不信任证书，以受限模式连接" data-en="Connect in limited mode without trusting the certificate">不信任证书，以受限模式连接</a></p>
+  </section>
+  <section id="waiting" class="body" hidden><h1 data-zh="正在等待证书信任完成" data-en="Waiting for certificate trust">正在等待证书信任完成</h1><p id="waiting-text"></p><ol id="waiting-steps" class="steps"></ol><div class="wait"><span class="spinner" aria-hidden="true"></span><span data-zh="完成后会自动进入，无需刷新。" data-en="You will be connected automatically when complete; no refresh is needed.">完成后会自动进入，无需刷新。</span></div><div class="actions"><button id="back" class="button secondary" type="button" data-zh="返回" data-en="Back">返回</button></div></section>
+</main>
+</body>
+</html>

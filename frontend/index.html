@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Pageway SSH</title>
+  <link rel="icon" type="image/svg+xml" href="/pageway-logo.svg" />
+  <script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+  <main id="login-view" class="login-view">
+    <div class="login-shell">
+      <div class="login-actions">
+        <span class="language-control"><select class="login-language" data-appearance="language" data-i18n-aria="language" aria-label="语言"><option value="zh">简体中文</option><option value="en">English</option></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></span>
+        <button class="icon-button open-settings" type="button" data-i18n-aria="settings" data-i18n-title="settings" aria-label="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button>
+      </div>
+      <form id="login-form" class="login-card" autocomplete="off" aria-labelledby="login-title">
+        <div class="brand"><svg class="brand-mark" viewBox="0 0 200 200" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M48 38H152Q164 38 164 50V122Q164 134 152 134H54Q50 134 50 138V158Q50 162 46 162H40Q36 162 36 158V50Q36 38 48 38Z M56 62H144Q150 62 150 68V114Q150 120 144 120H56Q50 120 50 114V68Q50 62 56 62Z"/><g class="brand-cutout" stroke="none"><circle cx="62" cy="50" r="3.2"/><circle cx="78" cy="50" r="3.2"/><circle cx="94" cy="50" r="3.2"/></g></svg><span class="brand-name">pageway</span><span class="brand-tag">SSH</span></div>
+        <p class="tagline">Everything is a page away</p>
+        <div class="signin-symbol" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="13" y="15" width="38" height="34" rx="5"/><path d="m23 26 6 6-6 6M32 38h10"/></svg></div>
+        <div class="signin-heading"><h1 id="login-title" data-i18n="loginTitle">Linux 登录</h1><p id="login-hint" data-i18n="loginHint">使用这台电脑的 Linux 账户</p></div>
+        <label><span data-i18n="username">用户名</span><input id="username" name="username" type="text" required maxlength="256" autocomplete="off" spellcheck="false" autocapitalize="none" autofocus data-i18n-placeholder="usernamePlaceholder" placeholder="Linux 用户名" /></label>
+        <label><span data-i18n="method">认证方式</span><select id="method"><option value="password" data-i18n="methodPassword">密码</option><option value="key" data-i18n="methodKey">私钥</option><option value="interactive" data-i18n="methodInteractive">交互式认证</option></select></label>
+        <div id="password-fields" class="auth-fields"><label><span data-i18n="password">密码</span><input id="password" type="password" maxlength="65536" autocomplete="off" data-i18n-placeholder="passwordPlaceholder" placeholder="Linux 密码" /></label></div>
+        <div id="key-fields" class="auth-fields" hidden>
+          <label><span data-i18n="keyFile">私钥文件</span><input id="private-key" type="file" /></label>
+          <label><span data-i18n="passphrase">私钥口令（如有）</span><input id="passphrase" type="password" maxlength="65536" autocomplete="off" /></label>
+        </div>
+        <p id="interactive-hint" class="hint" data-i18n="interactiveHint" hidden>连接后按服务器提示输入密码或验证码。</p>
+        <button id="connect" class="button primary wide" type="submit" data-i18n="connect" disabled>连接</button>
+        <p id="login-status" class="hint" role="status" hidden></p>
+      </form>
+    </div>
+  </main>
+  <section id="session-view" class="session-view" hidden>
+    <header class="toolbar">
+      <div class="session-identity"><svg id="secure-icon" class="secure-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg><svg id="limited-icon" class="limited-icon" viewBox="0 0 16 16" aria-hidden="true" hidden><path d="M8 2.5 14.5 13.5h-13z"/><path d="M8 6.5v3.2M8 11.6h.01"/></svg><strong id="session-name"></strong><span id="status" role="status"></span><span id="session-message" role="status"></span></div>
+      <nav class="tools" data-i18n-aria="terminalTools" aria-label="终端工具">
+        <button id="send-escape" class="tool requires-connection" type="button" data-input="\u001b" aria-label="Esc" title="Esc"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="m8 9 8 6m0-6-8 6"/></svg><span>Esc</span></button>
+        <button id="send-tab" class="tool requires-connection" type="button" data-input="\t" aria-label="Tab" title="Tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M4 12h14m-4-4 4 4-4 4"/></svg><span>Tab</span></button>
+        <button id="clipboard-open" class="tool" type="button" data-i18n-aria="textClipboard" data-i18n-title="textClipboard" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v16h14V5h-3"/><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 12h8M8 16h6"/></svg><span data-i18n="textClipboard">剪贴板</span></button>
+        <span class="tool-separator" aria-hidden="true"></span>
+        <button class="tool open-settings" type="button" data-i18n-aria="settings" data-i18n-title="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span data-i18n="settings">设置</span></button>
+        <button id="fullscreen" class="tool" type="button" data-i18n-aria="fullscreen" data-i18n-title="fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5"/></svg><span data-i18n="fullscreen">全屏</span></button>
+        <button id="disconnect" class="tool danger-hover" type="button" data-i18n-aria="disconnect" data-i18n-title="disconnect"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v5.5"/><path d="M4.6 4.4a5 5 0 1 0 6.8 0"/></svg><span data-i18n="disconnect">断开</span></button>
+        <button id="reconnect" class="tool danger-hover" type="button" data-i18n-aria="reconnect" data-i18n-title="reconnect" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg><span data-i18n="reconnect">重新连接</span></button>
+      </nav>
+    </header>
+    <div id="terminal" class="terminal-container" data-i18n-aria="terminalLabel"></div>
+  </section>
+  <dialog id="trust-dialog" aria-labelledby="trust-title">
+    <h2 id="trust-title"></h2><p id="trust-hint" class="hint"></p>
+    <dl class="facts"><dt data-i18n="endpoint">SSH 服务地址</dt><dd id="trust-endpoint"></dd><dt data-i18n="algorithm">算法</dt><dd id="trust-algorithm"></dd><dt data-i18n="fingerprint">新指纹</dt><dd><code id="trust-fingerprint"></code></dd><dt id="old-fingerprint-label" data-i18n="oldFingerprint" hidden>已保存的指纹</dt><dd id="old-fingerprint" hidden></dd></dl>
+    <label id="verified-label" class="check-label" hidden><input id="verified" type="checkbox" /><span data-i18n="verified">我已通过其他可信渠道核对新指纹</span></label>
+    <p id="trust-error" class="error" role="alert" hidden></p>
+    <div class="actions"><button id="trust-permanent" class="button primary" type="button" data-i18n="permanent">永久信任并连接</button><button id="trust-once" class="button" type="button" data-i18n="once">仅本次信任</button><button id="trust-update" class="button primary" type="button" data-i18n="updateTrust" disabled hidden>更新信任并连接</button><button id="trust-reject" class="button" type="button" data-i18n="reject">取消连接</button></div>
+  </dialog>
+  <dialog id="challenge-dialog" aria-labelledby="challenge-title">
+    <h2 id="challenge-title" data-i18n="challengeTitle">SSH 交互式认证</h2><p id="challenge-name"></p><p id="challenge-instructions" class="hint"></p>
+    <form id="challenge-form" autocomplete="off"><div id="challenge-fields"></div><div class="actions"><button class="button primary" type="submit" data-i18n="continueAuth">继续认证</button><button id="challenge-cancel" class="button" type="button" data-i18n="cancel">取消</button></div></form>
+  </dialog>
+  <dialog id="clipboard-dialog" class="clipboard-dialog" aria-labelledby="clipboard-title">
+    <h2 id="clipboard-title" data-i18n="textClipboard">文本剪贴板</h2><p id="clipboard-hint" data-i18n="clipboardHint">在此粘贴本地文本并发送到终端，或复制选中的终端内容。多行发送前请核对。</p>
+    <form id="clipboard-form"><textarea id="clipboard-input" rows="7" maxlength="262144" spellcheck="false" data-i18n-placeholder="clipboardInput" data-i18n-aria="clipboardInput" aria-describedby="clipboard-hint"></textarea><div class="clipboard-actions"><button id="clipboard-send" class="button primary requires-connection" type="submit" data-i18n="send">发送到终端</button><button id="clipboard-copy" class="button" type="button" data-i18n="copySelected">复制选中内容</button><button id="clipboard-close" class="button" type="button" data-i18n="close">关闭</button></div></form>
+  </dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <h2 id="settings-title" data-i18n="settings">设置</h2>
+    <form id="settings-form">
+      <div class="settings-appearance"><label><span data-i18n="language">语言</span><select data-appearance="language"><option value="zh">简体中文</option><option value="en">English</option></select></label><label><span data-i18n="theme">外观</span><select data-appearance="theme"><option value="system" data-i18n="system">跟随系统</option><option value="light" data-i18n="light">浅色</option><option value="dark" data-i18n="dark">深色</option></select></label></div>
+      <label for="font-size" data-i18n="fontSize">终端字号</label><input id="font-size" type="number" min="12" max="24" step="1" required />
+      <h3 data-i18n="shortcuts">快捷键</h3><p class="hint" data-i18n="shortcutHint"></p>
+      <div class="shortcut-fields"><label for="shortcut-copy" data-i18n="copyShortcut">备用复制快捷键</label><input id="shortcut-copy" data-shortcut="copy" type="text" readonly /><label for="shortcut-paste" data-i18n="pasteShortcut">备用粘贴快捷键</label><input id="shortcut-paste" data-shortcut="paste" type="text" readonly /></div>
+      <p class="hint" data-i18n="copyHint"></p><p id="settings-error" class="error" role="alert" hidden></p>
+      <button id="forget-trust" class="text-button danger" type="button" data-i18n="forgetTrust" disabled>撤销当前主机的永久信任</button>
+      <div class="actions"><button class="button primary" type="submit" data-i18n="save">保存</button><button id="settings-close" class="button" type="button" data-i18n="close">关闭</button></div>
+    </form>
+  </dialog>
+  <dialog id="forget-dialog" aria-labelledby="forget-title"><h2 id="forget-title" data-i18n="forgetTitle">撤销当前主机的永久信任？</h2><p class="hint" data-i18n="forgetHint"></p><div class="actions"><button id="forget-confirm" class="button primary" type="button" data-i18n="forget">撤销信任</button><button id="forget-cancel" class="button" type="button" data-i18n="cancel">取消</button></div></dialog>
+</body>
+</html>

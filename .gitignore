@@ -1,0 +1,10 @@
+/.tools/
+/target/
+**/target/
+**/node_modules/
+/frontend/dist/
+/crates/browser-ssh/pkg/
+/dist/
+/test-results/
+__pycache__/
+*.py[cod]

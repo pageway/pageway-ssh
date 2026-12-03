@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    remove|purge)
+        rm -f /run/pageway-ssh-endpoint.json
+        if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
+        ;;
+esac
+if [ "$1" = purge ]; then
+    deb-systemd-helper purge pageway-ssh.service >/dev/null
+fi
+# Preserve environment, CA/state, and the dedicated account even on purge.
+# Never touch OpenSSH services, authentication, host keys or firewall rules.
+exit 0

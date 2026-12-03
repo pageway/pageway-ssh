@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    install|upgrade)
+        # Refuse unsupported hosts before unpacking. No dependency installation here.
+        test "$(id -u)" = 0
+        . /etc/os-release
+        case "$ID:$VERSION_ID" in debian:12|ubuntu:24.04) ;; *)
+            printf '%s\n' 'Only Debian 12 / Ubuntu 24.04 are in the controlled installation scope.' >&2
+            exit 1 ;;
+        esac
+        test "$(dpkg --print-architecture)" = amd64
+        test "$(uname -m)" = x86_64
+        test -d /run/systemd/system
+        test "$(readlink /proc/1/exe)" = /usr/lib/systemd/systemd || test "$(readlink /proc/1/exe)" = /lib/systemd/systemd
+        systemctl show --property=Version --value >/dev/null
+        ;;
+esac
+exit 0

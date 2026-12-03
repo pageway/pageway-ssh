@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    configure)
+        # No apt, no ssh.service start/restart/enable, and no SSH configuration writes.
+        /usr/bin/python3 /usr/lib/pageway-ssh/prepare_ssh.py --configure
+        if deb-systemd-helper --quiet was-enabled pageway-ssh.service; then
+            deb-systemd-helper enable pageway-ssh.service >/dev/null
+        else
+            deb-systemd-helper update-state pageway-ssh.service >/dev/null
+        fi
+        systemctl daemon-reload
+        action=start
+        if [ -n "${2:-}" ]; then action=try-restart; fi
+        deb-systemd-invoke "$action" pageway-ssh.service
+        ;;
+esac
+exit 0

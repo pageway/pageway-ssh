@@ -1,0 +1,11 @@
+{
+  "name": "pageway-ssh-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "proof": "node proof/server.mjs",
+    "test:protocol": "node proof/protocol.mjs",
+    "test:gateway": "node proof/gateway.mjs"
+  },
+  "dependencies": { "ssh2": "^1.17.0", "ws": "^8.18.0" }
+}

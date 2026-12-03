@@ -1,0 +1,32 @@
+[Unit]
+Description=Pageway SSH browser gateway
+After=network.target ssh.service ssh.socket
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=pageway-ssh
+Group=pageway-ssh
+EnvironmentFile=-/etc/pageway-ssh/environment
+ExecStartPre=+/usr/bin/python3 /usr/lib/pageway-ssh/detect_ssh.py --output /run/pageway-ssh-endpoint.json
+ExecStart=/usr/bin/pageway-ssh
+StateDirectory=pageway-ssh
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=5
+TimeoutStopSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LimitNOFILE=1024
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
