@@ -156,7 +156,6 @@ Both forms retain certificates and state in `/var/lib/pageway-ssh` and the dedic
 
 - Windows native OpenSSH support.
 - Real-device improvements for Android and iOS / iPadOS keyboards, CJK input, and touch interaction.
-- Optional persistent terminal sessions through `tmux` or `screen`.
 - Evaluate cross-protocol shared components after each project works independently.
 
 SFTP, arbitrary remote SSH targets, jump-server management, a central service, a web account system, and automatic session recovery are not currently provided.

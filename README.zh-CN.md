@@ -156,7 +156,6 @@ sudo apt purge pageway-ssh
 
 - Windows 原生 OpenSSH 支持。
 - Android、iOS / iPadOS 的软键盘、中文输入法与触摸体验实机完善。
-- 可选 `tmux` / `screen` 持久终端会话。
 - 跨协议共享组件在各项目独立跑通后再评估抽离。
 
 当前不提供 SFTP、任意远端 SSH 目标、跳板管理、中心端、网页账户体系或自动会话恢复。
