@@ -57,10 +57,9 @@
 
 ## 安装
 
-从本仓库的 Releases 下载 `pageway-ssh_1.0.0_amd64.deb` 和 `SHA256SUMS` 到同一目录。首个版本发布前，可从成功运行的 GitHub Actions 下载构建产物；使用其他版本时替换文件名。
+从本仓库的 Releases 下载 `pageway-ssh_1.0.0_amd64.deb`。首个版本发布前，也可从成功运行的 GitHub Actions 直接下载 DEB；使用其他版本时替换文件名。
 
 ```bash
-sha256sum --check SHA256SUMS --ignore-missing
 sudo apt install ./pageway-ssh_1.0.0_amd64.deb
 ```
 

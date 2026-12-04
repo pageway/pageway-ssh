@@ -57,10 +57,9 @@ Use a recent browser supporting WebAssembly, Web Workers, and WebSockets. System
 
 ## Install
 
-Download `pageway-ssh_1.0.0_amd64.deb` and `SHA256SUMS` from this repository's Releases into the same directory. Before the first release is published, build artifacts are available from successful GitHub Actions runs. Replace the filenames for another version.
+Download `pageway-ssh_1.0.0_amd64.deb` from this repository's Releases. Before the first release is published, the DEB is also available directly from successful GitHub Actions runs. Replace the filename for another version.
 
 ```bash
-sha256sum --check SHA256SUMS --ignore-missing
 sudo apt install ./pageway-ssh_1.0.0_amd64.deb
 ```
 

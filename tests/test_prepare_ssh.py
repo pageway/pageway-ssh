@@ -566,6 +566,23 @@ class PackagingTests(unittest.TestCase):
     def stage_package(self):
         builder.stage_package(self.stage, self.project, self.binary, self.frontend, "0.1.0-1", self.registry, self.libc, maintainer="Test maintainer <test@example.test>")
 
+    def test_release_delivers_unarchived_deb_only(self):
+        project = PACKAGING.parent
+        workflow = (project / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        upload = workflow.split("uses: actions/upload-artifact@v7", 1)[1].split("  release:", 1)[0]
+        self.assertIn("path: dist/pageway-ssh_", upload)
+        self.assertIn("archive: false", upload)
+        self.assertNotIn("SHA256SUMS", upload)
+        self.assertNotIn("release-notes.md", upload)
+        release = workflow.split("  release:", 1)[1]
+        self.assertIn("uses: actions/checkout@v7", release)
+        self.assertIn("python3 packaging/release_notes.py release-notes.md", release)
+        self.assertIn('gh release create "$GITHUB_REF_NAME" dist/*.deb \\', release)
+        self.assertIn("--notes-file release-notes.md", release)
+        self.assertNotIn("SHA256SUMS", release)
+        self.assertNotIn("dist/release-notes.md", release)
+        self.assertNotIn("SHA256SUMS", (PACKAGING / "build.sh").read_text(encoding="utf-8"))
+
     def test_complete_payload_permissions_and_licenses(self):
         self.stage_package()
         for path in ("usr/bin/pageway-ssh", "usr/share/pageway-ssh/web/assets/ssh.wasm", "usr/share/pageway-ssh/web/assets/app.css",

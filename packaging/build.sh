@@ -53,4 +53,3 @@ DELIVERY="pageway-ssh_${VERSION}_amd64"
 python3 packaging/build_deb.py --frontend-dist "$ROOT/frontend/dist" --version "$VERSION" \
     --maintainer "${PACKAGE_MAINTAINER:-Pageway SSH CI <noreply@github.com>}" \
     --libc-license "$ZIG_DIR/lib/libc/musl/COPYRIGHT" --output "$ROOT/dist/$DELIVERY.deb"
-(cd dist && sha256sum "$DELIVERY.deb" > SHA256SUMS)

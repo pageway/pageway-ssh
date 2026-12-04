@@ -55,8 +55,8 @@ jobs:
         run: bash packaging/build.sh
       - name: Generate and preview bilingual release notes
         run: |
-          python3 packaging/release_notes.py dist/release-notes.md
-          cat dist/release-notes.md >> "$GITHUB_STEP_SUMMARY"
+          python3 packaging/release_notes.py release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Check delivery contents
         run: |
           python3 - <<'PY'
@@ -64,18 +64,15 @@ jobs:
           version = pathlib.Path('VERSION').read_text().strip()
           name = f'pageway-ssh_{version}_amd64.deb'
           files = {path.name for path in pathlib.Path('dist').iterdir() if path.is_file()}
-          expected = {'SHA256SUMS', name, 'release-notes.md'}
-          if files != expected:
+          if files != {name}:
               raise SystemExit(f'Incorrect delivery contents: {files}')
           PY
-          (cd dist && sha256sum --check SHA256SUMS)
+          echo "VERSION=$(tr -d '\r\n' < VERSION)" >> "$GITHUB_ENV"
+      # archive: false uploads the DEB directly and uses its file name as the artifact name.
       - uses: actions/upload-artifact@v7
         with:
-          name: pageway-ssh-linux-amd64
-          path: |
-            dist/*.deb
-            dist/SHA256SUMS
-            dist/release-notes.md
+          path: dist/pageway-ssh_${{ env.VERSION }}_amd64.deb
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
@@ -86,14 +83,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: pageway-ssh-linux-amd64
+          pattern: pageway-ssh_*_amd64.deb
           path: dist
       - name: Publish tagged release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/SHA256SUMS \
-            --verify-tag --title "Pageway SSH $GITHUB_REF_NAME" --notes-file dist/release-notes.md
+          python3 packaging/release_notes.py release-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/*.deb \
+            --verify-tag --title "Pageway SSH $GITHUB_REF_NAME" --notes-file release-notes.md
