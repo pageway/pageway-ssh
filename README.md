@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Bring this Linux computer's terminal into your browser. The gateway runs on the computer you connect to and uses its existing SSH accounts. No central service, web account system, or separate remote client is required.
+Open this Linux computer's shell in your browser. The gateway runs on the computer you connect to and uses its existing SSH accounts. No central service, web account system, or separate remote client is required.
 
 **Everything is a page away.**
 
@@ -19,7 +19,7 @@ Bring this Linux computer's terminal into your browser. The gateway runs on the 
 - Password, private-key, encrypted-key, and server-provided keyboard-interactive authentication, subject to native OpenSSH policy.
 - Permanent or one-time SSH host-key trust. Changed fingerprints pause the connection until explicitly verified and updated.
 - Scrollback, font size, full screen, copy and paste, Esc and Tab accessory keys, disconnect, and explicit reconnect. Paste requires confirmation when it contains two or more non-empty lines.
-- English and Simplified Chinese; light, dark, and system themes.
+- English and Simplified Chinese; light, dark, and system themes for the interface. The terminal has a fixed dark default palette.
 - Standard `.deb` package. The gateway runs as a dedicated unprivileged account and detects the actual local SSH listener at every service start.
 
 ## Interface preview
@@ -57,10 +57,10 @@ Use a recent browser supporting WebAssembly, Web Workers, and WebSockets. System
 
 ## Install
 
-Download `pageway-ssh_1.0.0_amd64.deb` from this repository's Releases. Before the first release is published, the DEB is also available directly from successful GitHub Actions runs. Replace the filename for another version.
+Download the amd64 `.deb` from [Releases](https://github.com/pageway/pageway-ssh/releases). Use the filename you downloaded; for example:
 
 ```bash
-sudo apt install ./pageway-ssh_1.0.0_amd64.deb
+sudo apt install ./pageway-ssh_1.0.1_amd64.deb
 ```
 
 apt displays and confirms the dependency plan. If native OpenSSH is missing, the DEB uses debconf to confirm its installation separately; an installed but inactive OpenSSH service also requires confirmation before it can be started. Installing or starting it may introduce a native SSH network listener, normally on TCP port 22. Masked services, custom administrator disabling mechanisms, port conflicts, and invalid configuration block installation rather than being forcibly overridden. A noninteractive environment without the required preseeded confirmations fails safely instead of silently installing or starting OpenSSH.
@@ -111,6 +111,10 @@ When system clipboard access is unavailable, the toolbar shows Clipboard for sen
 Shortcuts can be customized or cleared. Known browser and system reserved combinations and duplicates are rejected; Keyboard Lock is not used. Extensions or customized OS shortcuts may still conflict.
 
 Disconnected sessions require an explicit Reconnect. After a finished remote shell or a network loss, the terminal appends a prominent disconnected separator and becomes read-only: keyboard input and paste sending are blocked, but previous output can still be selected and copied. The current page can reuse its password or private key to establish and authenticate a new connection. Expired authentication or interactive authentication that needs new answers returns to the login page. Reconnecting without leaving the terminal view retains previous output, appends a separator, and creates a new shell; signing in after returning to the login view or reloading the page clears old output. The new shell does not restore the previous process. Use `tmux` or `screen` on the remote system when you need persistent jobs.
+
+### Terminal colors
+
+The terminal displays ANSI 16-color, 256-color, and RGB output from the remote shell and its programs. Programs can also change the terminal's default colors for the current session. Page appearance settings leave those colors intact; a new shell restores the default palette, foreground, background, and cursor color.
 
 ## Settings, upgrade, and uninstall
 

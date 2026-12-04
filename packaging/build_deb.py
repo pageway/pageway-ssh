@@ -240,7 +240,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=ROOT / "gateway/target/x86_64-unknown-linux-musl/release/pageway-ssh")
     parser.add_argument("--frontend-dist", type=Path, required=True, help="Complete SSH frontend dist, with package-lock/node_modules in its parent")
-    parser.add_argument("--version", default="1.0.0-1")
+    parser.add_argument("--version", help="Debian package version (defaults to VERSION)")
     parser.add_argument("--maintainer", required=True, help="Release maintainer in Debian Name <email> format")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cargo-registry", type=Path, default=Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "registry/src")
@@ -257,9 +257,10 @@ def main():
         tool = shutil.which("dpkg-deb")
         if tool is None:
             raise BuildError("dpkg-deb is required; run packaging on a Debian build host (no installation is performed).")
+        version = args.version if args.version is not None else (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         with tempfile.TemporaryDirectory(prefix="pageway-ssh-deb-") as temporary:
             stage = Path(temporary)
-            stage_package(stage, ROOT, args.binary.resolve(), args.frontend_dist.resolve(), args.version,
+            stage_package(stage, ROOT, args.binary.resolve(), args.frontend_dist.resolve(), version,
                           args.cargo_registry.resolve(), args.libc_license.resolve(), args.extra_licenses, maintainer=args.maintainer)
             subprocess.run([tool, "--root-owner-group", "--build", str(stage), str(output)], check=True)
         print(output)

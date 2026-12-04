@@ -531,6 +531,7 @@ class PackagingTests(unittest.TestCase):
         for name in ("detect_ssh.py", "prepare_ssh.py", "pageway-ssh.service", "config", "templates", "preinst", "postinst", "prerm", "postrm"):
             (self.project / "packaging" / name).write_bytes((PACKAGING / name).read_bytes())
         (self.project / "LICENSE").write_text("MIT License\nTest fixture attribution\n")
+        (self.project / "VERSION").write_text("0.1.0\n", encoding="utf-8")
         for relative in ("gateway", "crates/browser-ssh"):
             directory = self.project / relative
             directory.mkdir(parents=True)
@@ -652,7 +653,10 @@ class PackagingTests(unittest.TestCase):
         argv = ["build_deb.py", "--binary", str(self.binary), "--frontend-dist", str(self.frontend),
                 "--cargo-registry", str(self.registry), "--libc-license", str(self.libc), "--output", str(output),
                 "--maintainer", "Test maintainer <test@example.test>"]
-        with patch.object(builder, "ROOT", self.project), patch.object(builder.shutil, "which", return_value="dpkg-deb"), patch.object(builder.sys, "argv", argv), patch.object(builder.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+        def inspect_package(command, **kwargs):
+            control = Path(command[-2]) / "DEBIAN/control"
+            self.assertIn("Version: 0.1.0", control.read_text().splitlines())
+        with patch.object(builder, "ROOT", self.project), patch.object(builder.shutil, "which", return_value="dpkg-deb"), patch.object(builder.sys, "argv", argv), patch.object(builder.subprocess, "run", side_effect=inspect_package) as run, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(builder.main(), 0)
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.args[0][:3], ["dpkg-deb", "--root-owner-group", "--build"])

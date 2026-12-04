@@ -2,6 +2,12 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## [1.0.1] - 2026-12-04
+
+- Keep a fixed dark terminal palette. Light, dark, and system themes affect only the surrounding interface.
+- Render ANSI 16-color, 256-color, and RGB output without automatic contrast adjustments. Remote programs can still change terminal colors for the current session, and changing the page theme, language, or font size does not override them.
+- Restore the default palette, foreground, background, and cursor color when a new shell connects. Reconnecting on the same page keeps previous output.
+
 ## [1.0.0] - 2026-12-03
 
 First stable release.

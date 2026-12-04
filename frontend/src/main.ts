@@ -2,7 +2,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
-import { applyAppearance, initAppearance, isDark, preferences, savePreferences, t, type MessageKey } from './settings';
+import { applyAppearance, initAppearance, preferences, savePreferences, t, type MessageKey } from './settings';
 import { hostKeyFingerprint, inspectHostKey, isHostKey, saveHostKey, trustId, type HostKey, type TrustResult } from './host-trust';
 import { shortcutError, shortcutFromEvent, shortcutLabel, type ShortcutAction, type Shortcuts } from './shortcuts';
 
@@ -19,7 +19,19 @@ const terminal = new Terminal({
   fontFamily: '"Cascadia Mono", "Noto Sans Mono", Consolas, "DejaVu Sans Mono", monospace',
   fontSize: preferences.fontSize, cursorBlink: true, scrollback: 10000, disableStdin: true,
   allowProposedApi: false,
+  minimumContrastRatio: 1,
   overviewRuler: { width: 10 },
+  theme: {
+    foreground: '#f2f2f3', background: '#1b1b1d',
+    cursor: '#f2f2f3', cursorAccent: '#1b1b1d', selectionBackground: '#454c60',
+    scrollbarSliderBackground: 'rgba(242, 242, 243, 0.25)',
+    scrollbarSliderHoverBackground: 'rgba(242, 242, 243, 0.45)',
+    scrollbarSliderActiveBackground: 'rgba(242, 242, 243, 0.6)', overviewRulerBorder: '#1b1b1d',
+    black: '#43434b', red: '#ff8686', green: '#94ce84', yellow: '#e4c979',
+    blue: '#8eaff5', magenta: '#cea0e6', cyan: '#79cfd4', white: '#d8d8df',
+    brightBlack: '#92929c', brightRed: '#ffa3a3', brightGreen: '#b0e39c', brightYellow: '#f4d989',
+    brightBlue: '#abc5ff', brightMagenta: '#e3b5f8', brightCyan: '#9de0e5', brightWhite: '#ffffff',
+  },
 });
 const fit = new FitAddon();
 terminal.loadAddon(fit);
@@ -195,28 +207,6 @@ terminal.onResize(({ cols, rows }) => {
 });
 new ResizeObserver(fitTerminal).observe(terminalElement);
 
-function updateTerminalTheme(): void {
-  const dark = isDark();
-  terminal.options.fontSize = preferences.fontSize;
-  terminal.options.theme = {
-    foreground: dark ? '#f2f2f3' : '#202022', background: dark ? '#1b1b1d' : '#ffffff',
-    cursor: dark ? '#f2f2f3' : '#202022', cursorAccent: dark ? '#1b1b1d' : '#ffffff',
-    selectionBackground: dark ? '#454c60' : '#d4d9e5',
-    scrollbarSliderBackground: dark ? 'rgba(242, 242, 243, 0.25)' : 'rgba(32, 32, 34, 0.22)',
-    scrollbarSliderHoverBackground: dark ? 'rgba(242, 242, 243, 0.45)' : 'rgba(32, 32, 34, 0.4)',
-    scrollbarSliderActiveBackground: dark ? 'rgba(242, 242, 243, 0.6)' : 'rgba(32, 32, 34, 0.55)',
-    overviewRulerBorder: dark ? '#1b1b1d' : '#ffffff',
-    black: dark ? '#43434b' : '#202022', red: dark ? '#ff8686' : '#a52020',
-    green: dark ? '#94ce84' : '#296522', yellow: dark ? '#e4c979' : '#795c0b',
-    blue: dark ? '#8eaff5' : '#2455ad', magenta: dark ? '#cea0e6' : '#8c339f',
-    cyan: dark ? '#79cfd4' : '#176871', white: dark ? '#d8d8df' : '#66666f',
-    brightBlack: dark ? '#92929c' : '#5e5e68', brightRed: dark ? '#ffa3a3' : '#be2424',
-    brightGreen: dark ? '#b0e39c' : '#3a762d', brightYellow: dark ? '#f4d989' : '#85650b',
-    brightBlue: dark ? '#abc5ff' : '#2f65c3', brightMagenta: dark ? '#e3b5f8' : '#a345b5',
-    brightCyan: dark ? '#9de0e5' : '#247c85', brightWhite: dark ? '#ffffff' : '#202022',
-  };
-  fitTerminal();
-}
 function hostLabel(): string {
   const address = location.hostname;
   return hostName.toLowerCase() === address.toLowerCase() ? hostName : `${hostName} (${address})`;
@@ -244,7 +234,8 @@ function renderTrust(): void {
   element('trust-permanent').hidden = element('trust-once').hidden = changed;
 }
 document.addEventListener('pageway:appearance', () => {
-  updateTerminalTheme();
+  terminal.options.fontSize = preferences.fontSize;
+  fitTerminal();
   status(statusKey);
   message(messageKey, messageDetail);
   loginFailure(loginError);
@@ -401,22 +392,26 @@ async function onSessionEvent(data: { kind: string; value: unknown }, current: n
       sessionUser = pendingUser;
       pendingUser = '';
       renderHostIdentity();
-      if (retainHistory) markNewShell();
-      else terminal.reset();
-      connected = true;
-      terminal.options.disableStdin = false;
-      loginFailure();
-      loginProgress();
-      status('statusConnected');
-      message();
-      buttons();
-      const initialRender = terminal.onRender(() => {
-        initialRender.dispose();
+      // Queue color restoration after old output and before the new shell can reply to queries.
+      terminal.write('\x18\x1b[0m\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\', () => {
+        if (current !== generation) return;
+        if (!retainHistory) terminal.reset();
+        connected = true;
+        terminal.options.disableStdin = false;
+        loginFailure();
+        loginProgress();
+        status('statusConnected');
+        message();
+        buttons();
+        const initialRender = terminal.onRender(() => {
+          initialRender.dispose();
+          fitTerminal();
+        });
         fitTerminal();
+        worker!.postMessage({ kind: 'resize', value: { cols: terminal.cols, rows: terminal.rows } });
+        terminal.focus();
       });
-      fitTerminal();
-      worker!.postMessage({ kind: 'resize', value: { cols: terminal.cols, rows: terminal.rows } });
-      terminal.focus();
+      if (retainHistory) markNewShell();
       break;
     }
     case 'output':

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { runInNewContext } from 'node:vm';
+import { Terminal } from '../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { hostKeyFingerprint, inspectHostKey, isHostKey, saveHostKey, trustId } from '../src/host-trust.ts';
 import { defaultShortcuts, shortcutError, shortcutFromEvent } from '../src/shortcuts.ts';
 
@@ -190,6 +191,43 @@ function mainFunction(name, context) {
   assert.ok(declaration, name);
   return runInNewContext(`(${declaration})`, context);
 }
+test('terminal colors are fixed dark colors without automatic contrast adjustment', () => {
+  const declaration = mainSource.match(/const terminal = new Terminal\([^]*?\n\}\);/)?.[0];
+  assert.ok(declaration);
+  let options;
+  runInNewContext(declaration, {
+    Terminal: class { constructor(value) { options = value; } },
+    preferences: { fontSize: 14, theme: 'light' },
+  });
+  assert.equal(options.minimumContrastRatio, 1);
+  assert.equal(options.theme.background, '#1b1b1d');
+  assert.equal(options.theme.foreground, '#f2f2f3');
+  assert.equal(options.theme.red, '#ff8686');
+  assert.equal(options.theme.brightWhite, '#ffffff');
+  assert.equal(options.theme.extendedAnsi, undefined);
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.equal((css.match(/--terminal:/g) || []).length, 1);
+  assert.match(css, /--terminal:#1b1b1d/);
+  assert.match(css, /\.terminal-container\{[^}]*color-scheme:dark;--text:#f2f2f3;--selection:#454c60/);
+});
+test('page appearance changes update font and layout without overwriting OSC colors', () => {
+  const listener = mainSource.match(/document\.addEventListener\('pageway:appearance', \(\) => \{[^]*?\n\}\);/)?.[0];
+  assert.ok(listener);
+  let callback, fits = 0;
+  const theme = { background: '#010203' };
+  const terminal = { options: { fontSize: 14, theme } };
+  runInNewContext(listener, {
+    document: { addEventListener(name, value) { callback = value; } },
+    terminal, terminalElement: { querySelector() {} }, preferences: { fontSize: 18 },
+    fitTerminal() { ++fits; }, status() {}, message() {}, loginFailure() {}, loginProgress() {},
+    renderHostIdentity() {}, renderTrust() {}, statusKey: '', messageKey: undefined, messageDetail: '',
+    loginError: undefined, loginStatusKey: undefined, t: value => value,
+  });
+  callback();
+  assert.equal(terminal.options.fontSize, 18);
+  assert.equal(terminal.options.theme, theme);
+  assert.equal(fits, 1);
+});
 test('host identity shows the RDP security icon for the current HTTPS context', () => {
   for (const secure of [true, false]) {
     const nodes = Object.fromEntries(['login-hint', 'secure-icon', 'limited-icon', 'session-name'].map(id => [id, {
@@ -382,15 +420,16 @@ test('login view changes only after the replacement shell is connected', () => {
 });
 test('entering from the login view resets output only after the replacement shell connects', async () => {
   let resets = 0, fits = 0, disposed = 0;
-  let render;
+  let render, parsed;
   const posted = [];
   const terminal = {
     options: { disableStdin: true }, cols: 80, rows: 24,
+    write(value, callback) { parsed = callback; },
     reset() { ++resets; }, focus() {},
     onRender(callback) { render = callback; return { dispose() { ++disposed; } }; },
   };
   const onSessionEvent = mainFunction('onSessionEvent', {
-    connected: false, terminal, status() {}, message() {}, buttons() {}, fitTerminal() { ++fits; },
+    generation: 1, connected: false, terminal, status() {}, message() {}, buttons() {}, fitTerminal() { ++fits; },
     closeLoginCardDialog() {}, login: { hidden: false }, session: { hidden: true },
     pendingUser: 'root', sessionUser: '', renderHostIdentity() {}, loginFailure() {}, loginProgress() {},
     markNewShell() { assert.fail('entering from login must clear old output'); },
@@ -399,6 +438,9 @@ test('entering from the login view resets output only after the replacement shel
   assert.equal((mainSource.match(/terminal\.reset\(\)/g) || []).length, 1);
   assert.equal(resets, 0);
   await onSessionEvent({ kind: 'connected', value: null }, 1);
+  assert.equal(resets, 0);
+  assert.equal(terminal.options.disableStdin, true);
+  parsed();
   assert.equal(resets, 1);
   assert.equal(terminal.options.disableStdin, false);
   assert.deepEqual(posted, [{ kind: 'resize', value: { cols: 80, rows: 24 } }]);
@@ -407,16 +449,17 @@ test('entering from the login view resets output only after the replacement shel
   assert.equal(fits, 2);
   assert.equal(disposed, 1);
 });
-test('in-page reconnect retains output and appends a visible new-shell marker', async () => {
+test('in-page reconnect restores colors in order without clearing history or enabling early replies', async () => {
   const writes = [];
-  let resets = 0, scrolls = 0;
+  let resets = 0, scrolls = 0, parsed;
   const terminal = {
     options: { disableStdin: true }, cols: 80, rows: 24,
-    reset() { ++resets; }, focus() {}, write(value) { writes.push(value); }, scrollToBottom() { ++scrolls; },
-    onRender() { return { dispose() {} }; },
+    reset() { ++resets; }, focus() {},
+    write(value, callback) { writes.push(value); if (callback) parsed = callback; },
+    scrollToBottom() { ++scrolls; }, onRender() { return { dispose() {} }; },
   };
   const context = {
-    connected: false, terminal, status() {}, message() {}, buttons() {}, fitTerminal() {},
+    generation: 1, connected: false, terminal, status() {}, message() {}, buttons() {}, fitTerminal() {},
     login: { hidden: true }, session: { hidden: false }, t: value => value,
     pendingUser: 'root', sessionUser: 'root', renderHostIdentity() {}, loginFailure() {}, loginProgress() {},
     worker: { postMessage() {} },
@@ -426,14 +469,68 @@ test('in-page reconnect retains output and appends a visible new-shell marker', 
   await onSessionEvent({ kind: 'connected', value: null }, 1);
   assert.equal(resets, 0);
   assert.equal(scrolls, 1);
-  assert.equal(writes.length, 1);
-  assert.match(writes[0], /newShell/);
-  assert.match(writes[0], /\x1b\[2m/);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0], '\x18\x1b[0m\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\');
+  assert.match(writes[1], /newShell/);
+  assert.match(writes[1], /\x1b\[2m/);
+  assert.equal(context.connected, false);
+  assert.equal(terminal.options.disableStdin, true);
+  parsed();
+  assert.equal(context.connected, true);
+  assert.equal(terminal.options.disableStdin, false);
+});
+test('cancelled color restoration never revives a disconnected session', async () => {
+  let parsed;
+  const context = {
+    generation: 1, connected: false, terminal: {
+      options: { disableStdin: true }, write(value, callback) { parsed = callback; },
+      reset() { assert.fail('cancelled session must not reset history'); },
+    },
+    login: { hidden: true }, session: { hidden: false }, pendingUser: 'root',
+    renderHostIdentity() {}, markNewShell() {},
+  };
+  const onSessionEvent = mainFunction('onSessionEvent', context);
+  await onSessionEvent({ kind: 'connected', value: null }, 1);
+  context.generation = 2;
+  parsed();
+  assert.equal(context.connected, false);
+  assert.equal(context.terminal.options.disableStdin, true);
+});
+test('real parser drains old output and cancels incomplete OSC and CSI at new-shell boundaries', async () => {
+  for (const retainHistory of [true, false]) for (const incomplete of ['\x1b]11;#0102', '\x1b[38;2;12']) {
+    const terminal = new Terminal({ cols: 80, rows: 24, disableStdin: true });
+    try {
+      const context = {
+        generation: 1, connected: false, terminal, status() {}, message() {}, buttons() {}, fitTerminal() {},
+        login: { hidden: retainHistory }, session: { hidden: !retainHistory }, t: value => value,
+        pendingUser: 'root', renderHostIdentity() {}, loginFailure() {}, loginProgress() {},
+        worker: { postMessage() {} },
+      };
+      context.markNewShell = mainFunction('markNewShell', context);
+      const onSessionEvent = mainFunction('onSessionEvent', context);
+      terminal.write('OLD-HISTORY\r\n\x1b[7;38;2;255;255;0m' + incomplete);
+      await onSessionEvent({ kind: 'connected', value: null }, 1);
+      await new Promise(resolve => terminal.write('NEW-SHELL', resolve));
+      const lines = Array.from({ length: terminal.buffer.active.length }, (_, i) => terminal.buffer.active.getLine(i));
+      const history = lines.map(line => line.translateToString(true)).join('\n');
+      assert.equal(history.includes('OLD-HISTORY'), retainHistory);
+      assert.equal(history.includes('newShell'), retainHistory);
+      const line = lines.find(line => line.translateToString(true).includes('NEW-SHELL'));
+      assert.ok(line);
+      const cell = line.getCell(line.translateToString(true).indexOf('NEW-SHELL'));
+      assert.equal(cell.getFgColorMode(), 0);
+      assert.equal(cell.getBgColorMode(), 0);
+      assert.equal(cell.isInverse(), 0);
+      assert.equal(context.connected, true);
+      assert.equal(terminal.options.disableStdin, false);
+    } finally { terminal.dispose(); }
+  }
 });
 test('new-shell marker is used only while the terminal view remains visible', () => {
   const source = mainSource.slice(mainSource.indexOf("case 'connected':"), mainSource.indexOf("case 'output':"));
   assert.match(source, /const retainHistory = !session\.hidden/);
-  assert.match(source, /if \(retainHistory\) markNewShell\(\);\s*else terminal\.reset\(\);/);
+  assert.match(source, /if \(!retainHistory\) terminal\.reset\(\);/);
+  assert.match(source, /if \(retainHistory\) markNewShell\(\);/);
 });
 function createWorkerHarness() {
   const source = stripTypeScriptTypes(readFileSync(new URL('../src/worker.ts', import.meta.url), 'utf8'))
