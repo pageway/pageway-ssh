@@ -40,12 +40,13 @@ async function refused(originHeader, expectedStatus = 403) {
     socket.on('close', () => clearTimeout(timer));
   });
 }
-for (const header of [undefined, '', 'null', 'https://example.invalid', origin.origin + '/']) await refused(header);
-console.log('通过：缺失、空、null、跨站与带路径的 Origin 均被拒绝。');
+for (const header of [undefined, '', 'null', 'https://example.invalid', origin.origin + '/path']) await refused(header);
+console.log('通过：缺失、空、null、跨站与非根路径的 Origin 均被拒绝。');
 if (process.env.PAGEWAY_PROOF_LISTENER_DOWN === '1') {
   await refused(origin.origin, 502);
   await refused(insecure.origin, 502);
-  console.log('通过：同主机和有效端口的 HTTP/HTTPS Origin 均可通过校验；所选 SSH 端口失效后返回 502。');
+  await refused(origin.origin + '/', 502);
+  console.log('通过：同主机和有效端口的 HTTP/HTTPS Origin 及根路径尾斜杠均可通过校验；所选 SSH 端口失效后返回 502。');
   process.exit(0);
 }
 
@@ -67,6 +68,8 @@ const normal = await connection();
 assert.match(normal.banner, /^SSH-2\.0-OpenSSH_/);
 const crossScheme = await connection(undefined, insecure.origin);
 assert.match(crossScheme.banner, /^SSH-2\.0-OpenSSH_/);
+const rootPath = await connection(undefined, origin.origin + '/');
+assert.match(rootPath.banner, /^SSH-2\.0-OpenSSH_/);
 await connection('invalid-proof-text-frame');
 await connection(Buffer.alloc(65537));
-console.log('通过：同主机和有效端口的跨协议 Origin 可连接；合法二进制连接转发真实 OpenSSH；文本和超限帧会结束连接。');
+console.log('通过：同主机和有效端口的跨协议 Origin 及根路径尾斜杠可连接；合法二进制连接转发真实 OpenSSH；文本和超限帧会结束连接。');

@@ -142,7 +142,7 @@ fn same_host_origin(headers: &HeaderMap) -> bool {
     let Some(authority) = origin.authority() else {
         return false;
     };
-    if !origin.path().is_empty()
+    if !matches!(origin.path(), "" | "/")
         || origin.query().is_some()
         || host.as_str().contains('@')
         || authority.as_str().contains('@')
@@ -393,7 +393,11 @@ mod tests {
     fn origin_matches_the_request_host_across_proxy_schemes() {
         let mut headers = HeaderMap::new();
         headers.insert(header::HOST, HeaderValue::from_static("localhost:7173"));
-        for origin in ["https://localhost:7173", "http://localhost:7173"] {
+        for origin in [
+            "https://localhost:7173",
+            "http://localhost:7173",
+            "https://localhost:7173/",
+        ] {
             headers.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
             assert!(same_host_origin(&headers));
         }
@@ -401,7 +405,6 @@ mod tests {
             "null",
             "https://example.org",
             "http://localhost:7174",
-            "https://localhost:7173/",
             "https://localhost:7173/path",
             "https://localhost:7173/?query=1",
             "https://localhost:7173?query=1",
