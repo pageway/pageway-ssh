@@ -67,7 +67,7 @@ apt displays and confirms the dependency plan. An already reachable local OpenSS
 
 Pageway **does not change existing OpenSSH authentication, PAM, root-login policy, host keys, or firewall rules**. It does not open the web port automatically. Allow the connecting devices to reach the default web port, `7173`, according to your network policy.
 
-First installation creates `/etc/pageway-ssh/environment` with the default web listener `0.0.0.0:7173`; the installer does not ask for a web port. To customize it, edit the configuration below after installation and restart the service. Upgrades never overwrite administrator changes.
+First installation creates `/etc/pageway-ssh/environment` with the default web listener `0.0.0.0:7173`; the installer does not ask for a web port. After the service action, the installer reads the current environment and prints the configured listener, a corresponding direct or local-only browser URL, the configuration path, restart command, and Nginx example location. For a loopback listener, use your Nginx HTTPS address from other devices. To customize the listener, edit the configuration below after installation and restart the service. Upgrades never overwrite administrator changes, and the completion output reflects the retained configuration rather than the first-install default.
 
 When multiple valid SSH listeners exist, the installer does not guess which one to use. You can create `/etc/pageway-ssh/environment` before installation, replacing `2222` in this example with a port actually configured for OpenSSH:
 
@@ -83,6 +83,35 @@ An existing file is retained rather than overwritten with defaults. If installat
 Open the host's LAN IP address or hostname with port `7173` in another device's browser. HTTP and HTTPS share this port. Initial remote HTTP access asks how to trust the local certificate. You can also stay on HTTP in limited mode; the independent SSH host-key confirmation is still required before authentication.
 
 > Do not expose the Pageway SSH port directly to the public Internet. Use a trusted LAN or private network and restrict which devices may reach it. The web page has no separate login protection; native OpenSSH protects Linux accounts.
+
+### Nginx reverse proxy with your own certificate
+
+The package installs an example at `/usr/share/doc/pageway-ssh/examples/nginx.conf`. It is not enabled automatically and does not change or reload your Nginx configuration. For Nginx on the same host, first restrict Pageway to loopback:
+
+```ini
+PAGEWAY_LISTEN=127.0.0.1:7173
+```
+
+Restart Pageway, then copy the example into your Nginx site configuration, replace every `ssh.example.com` and the certificate paths, enable the site link, validate the complete configuration, and only then reload:
+
+```bash
+sudo systemctl restart pageway-ssh.service
+sudo cp /usr/share/doc/pageway-ssh/examples/nginx.conf /etc/nginx/sites-available/pageway-ssh
+sudoedit /etc/nginx/sites-available/pageway-ssh
+sudo ln -s /etc/nginx/sites-available/pageway-ssh /etc/nginx/sites-enabled/pageway-ssh
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+The example terminates external HTTPS/WSS at Nginx and uses HTTP/WS on the loopback hop to Pageway. Keep these proxy properties when adapting it:
+
+- Forward the original `Host`, including a non-default external port, and do not rewrite `Origin`. Pageway compares the WebSocket Origin host and effective port with `Host`; the backend HTTP hop does not imply that the browser used HTTP.
+- Forward `/ssh` as a WebSocket with HTTP/1.1 and the `Upgrade` and `Connection` headers. The example also covers `/`, static assets, and `/pageway/*`.
+- Serve a dedicated domain or subdomain at its root. Absolute frontend paths do not support mounting Pageway below a subpath such as `/tools/ssh/`.
+- Increase proxy idle timeouts for terminal sessions. CDNs and other load balancers have separate WebSocket support, timeout, and request-size limits.
+- Overwrite client-supplied forwarding headers as shown in the example. Pageway does not currently trust `Forwarded` or `X-Forwarded-Proto` to bypass Origin checks.
+
+Restrict direct access to TCP `7173` with your firewall or loopback listener. Nginx HTTPS protects transport but does not add a separate Pageway web login; add network ACLs or an appropriate access-control layer when required, without weakening native SSH authentication. The optional HTTP-to-HTTPS redirect in the example is commented out because port 80 may be needed by certificate renewal tooling.
 
 ### First HTTPS trust
 
@@ -134,6 +163,8 @@ PAGEWAY_LISTEN=0.0.0.0:7173
 # Select explicitly when there are multiple valid SSH listeners; still local only
 # PAGEWAY_SSH_PORT=22
 ```
+
+`0.0.0.0:7173` is the default and listens on all IPv4 interfaces for trusted LAN/private-network access. `127.0.0.1:7173` accepts connections only from the same computer and is appropriate when Nginx runs there. Existing files, including a previously selected address or port, are never replaced during installation or upgrade.
 
 After editing it:
 

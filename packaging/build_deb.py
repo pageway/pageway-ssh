@@ -213,6 +213,7 @@ def stage_package(stage, project, binary, frontend, version, cargo_registry, lib
     for name in ("detect_ssh.py", "prepare_ssh.py"):
         copy_file(project / "packaging" / name, stage / "usr/lib/pageway-ssh" / name, 0o755)
     copy_file(project / "packaging/pageway-ssh.service", stage / "lib/systemd/system/pageway-ssh.service")
+    copy_file(project / "packaging/nginx.conf", stage / "usr/share/doc/pageway-ssh/examples/nginx.conf")
     copy_file(project / "LICENSE", stage / "usr/share/doc/pageway-ssh/copyright")
     collect_licenses(project, frontend, cargo_registry, libc_license, stage / "usr/share/doc/pageway-ssh/licenses", extra)
     control = stage / "DEBIAN"

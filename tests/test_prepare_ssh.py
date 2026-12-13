@@ -9,7 +9,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
 
@@ -521,6 +521,15 @@ class ConfigurationTests(FakeHostTests):
                 patch.object(sys, "argv", ["prepare_ssh.py", "--configure", "--debconf-start"]):
             self.assertEqual(prepare.main(), 42)
 
+    def test_print_listen_reads_retained_configuration_without_mutations(self):
+        self.fake.files["/etc/pageway-ssh/environment"] = "PAGEWAY_LISTEN=127.0.0.1:8181\n"
+        output = io.StringIO()
+        with patch.object(prepare, "System", return_value=self.fake), \
+                patch.object(sys, "argv", ["prepare_ssh.py", "--print-listen"]), contextlib.redirect_stdout(output):
+            self.assertEqual(prepare.main(), 0)
+        self.assertEqual(output.getvalue(), "127.0.0.1:8181\n")
+        self.assertFalse(mutations(self.fake))
+
     def test_web_port_conflict_prevents_ssh_start_account_and_config(self):
         self.fake.units["ssh.service"] = native("ssh.service")
         self.fake.rows = "LISTEN 0 128 *:7173 *:*"
@@ -546,6 +555,18 @@ class ConfigurationTests(FakeHostTests):
         self.assertTrue(flags & prepare.os.O_EXCL)
         self.assertFalse(flags & prepare.os.O_TRUNC)
 
+    def test_new_environment_explains_loopback_and_reverse_proxy(self):
+        stream = MagicMock()
+        opened_file = MagicMock()
+        opened_file.return_value.__enter__.return_value = stream
+        with patch.object(prepare.Path, "mkdir"), patch.object(prepare.System, "trusted"), patch.object(prepare.os, "O_NOFOLLOW", 0x20000, create=True), patch.object(prepare.os, "open", return_value=7), patch.object(prepare.os, "fdopen", opened_file):
+            prepare.create_environment("0.0.0.0:7173")
+        content = stream.write.call_args.args[0]
+        self.assertIn("PAGEWAY_LISTEN=0.0.0.0:7173", content)
+        self.assertIn("use 127.0.0.1 for same-host Nginx or local-only access", content)
+        self.assertIn("/usr/share/doc/pageway-ssh/examples/nginx.conf", content)
+        self.assertIn("Preserve Host and forward WebSocket Upgrade/Connection for /ssh", content)
+
 
 class PackagingTests(unittest.TestCase):
     def setUp(self):
@@ -554,7 +575,7 @@ class PackagingTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.project = self.root / "project"
         (self.project / "packaging").mkdir(parents=True)
-        for name in ("detect_ssh.py", "prepare_ssh.py", "pageway-ssh.service", "config", "templates", "preinst", "postinst", "prerm", "postrm"):
+        for name in ("detect_ssh.py", "prepare_ssh.py", "pageway-ssh.service", "nginx.conf", "config", "templates", "preinst", "postinst", "prerm", "postrm"):
             (self.project / "packaging" / name).write_bytes((PACKAGING / name).read_bytes())
         (self.project / "LICENSE").write_text("MIT License\nTest fixture attribution\n")
         (self.project / "VERSION").write_text("0.1.0\n", encoding="utf-8")
@@ -614,7 +635,8 @@ class PackagingTests(unittest.TestCase):
         self.stage_package()
         for path in ("usr/bin/pageway-ssh", "usr/share/pageway-ssh/web/assets/ssh.wasm", "usr/share/pageway-ssh/web/assets/app.css",
                      "usr/share/pageway-ssh/web/trust.html", "usr/lib/pageway-ssh/detect_ssh.py", "usr/lib/pageway-ssh/prepare_ssh.py",
-                     "lib/systemd/system/pageway-ssh.service", "usr/share/doc/pageway-ssh/copyright",
+                     "lib/systemd/system/pageway-ssh.service", "usr/share/doc/pageway-ssh/examples/nginx.conf",
+                     "usr/share/doc/pageway-ssh/copyright",
                      "usr/share/doc/pageway-ssh/licenses/rust/fixture-1.0.0/LICENSE",
                      "usr/share/doc/pageway-ssh/licenses/npm/browser-library/LICENSE", "usr/share/doc/pageway-ssh/licenses/musl/COPYRIGHT"):
             self.assertTrue((self.stage / path).is_file(), path)
@@ -785,6 +807,28 @@ class PackagingTests(unittest.TestCase):
         self.assertNotIn("_Description:", templates)
         self.assertIn("allow-openssh-install", templates)
         self.assertIn("allow-openssh-start", templates)
+
+    def test_install_hints_and_nginx_example_cover_reverse_proxy_requirements(self):
+        postinst = (PACKAGING / "postinst").read_text(encoding="utf-8")
+        self.assertIn("prepare_ssh.py --print-listen", postinst)
+        self.assertIn("Configured listener: %s", postinst)
+        self.assertIn("Local-only browser URL: http://%s/", postinst)
+        self.assertIn("Direct browser URL: http://SERVER_ADDRESS:%s/", postinst)
+        self.assertNotIn("Default listener:", postinst)
+        self.assertIn("/etc/pageway-ssh/environment", postinst)
+        self.assertIn("PAGEWAY_LISTEN=127.0.0.1:7173", postinst)
+        self.assertIn("systemctl restart pageway-ssh.service", postinst)
+        self.assertIn("/usr/share/doc/pageway-ssh/examples/nginx.conf", postinst)
+        self.assertIn("WebSocket Upgrade/Connection for /ssh", postinst)
+        nginx = (PACKAGING / "nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("map $http_upgrade $connection_upgrade", nginx)
+        self.assertIn("proxy_pass http://127.0.0.1:7173;", nginx)
+        self.assertIn("proxy_http_version 1.1;", nginx)
+        self.assertIn("proxy_set_header Host $http_host;", nginx)
+        self.assertIn("proxy_set_header Upgrade $http_upgrade;", nginx)
+        self.assertIn("proxy_set_header Connection $connection_upgrade;", nginx)
+        self.assertIn("proxy_read_timeout 3600s;", nginx)
+        self.assertNotIn("proxy_set_header Origin", nginx)
 
 
 if __name__ == "__main__":

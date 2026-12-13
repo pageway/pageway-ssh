@@ -113,7 +113,8 @@ fn root_filename(tls: bool, peer: IpAddr, query: Option<&str>) -> &'static str {
     }
 }
 
-fn same_origin(headers: &HeaderMap, tls: bool) -> bool {
+fn same_host_origin(headers: &HeaderMap) -> bool {
+    // A reverse proxy may terminate TLS, so the backend transport cannot determine the page scheme.
     if headers.get_all(header::ORIGIN).iter().count() != 1
         || headers.get_all(header::HOST).iter().count() != 1
     {
@@ -122,16 +123,35 @@ fn same_origin(headers: &HeaderMap, tls: bool) -> bool {
     let Some(host) = headers
         .get(header::HOST)
         .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<axum::http::uri::Authority>().ok())
     else {
         return false;
     };
-    if host.parse::<axum::http::uri::Authority>().is_err() || host.contains('@') {
+    let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<Uri>().ok())
+    else {
+        return false;
+    };
+    let default_port = match origin.scheme_str() {
+        Some("http") => 80,
+        Some("https") => 443,
+        _ => return false,
+    };
+    let Some(authority) = origin.authority() else {
+        return false;
+    };
+    if !origin.path().is_empty()
+        || origin.query().is_some()
+        || host.as_str().contains('@')
+        || authority.as_str().contains('@')
+        || !host.host().eq_ignore_ascii_case(authority.host())
+    {
         return false;
     }
-    let expected = format!("{}://{host}", if tls { "https" } else { "http" });
-    headers
-        .get(header::ORIGIN)
-        .is_some_and(|origin| origin.as_bytes() == expected.as_bytes())
+    let origin_port = authority.port_u16().unwrap_or(default_port);
+    host.port_u16().unwrap_or(default_port) == origin_port
 }
 
 fn app(state: AppState) -> Router {
@@ -194,7 +214,7 @@ async fn ssh(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    if !same_origin(&headers, state.tls) {
+    if !same_host_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
     if state.shutdown.is_cancelled() {
@@ -370,21 +390,29 @@ mod tests {
     }
 
     #[test]
-    fn origin_must_match_the_page_scheme_exactly() {
+    fn origin_matches_the_request_host_across_proxy_schemes() {
         let mut headers = HeaderMap::new();
         headers.insert(header::HOST, HeaderValue::from_static("localhost:7173"));
-        for (origin, accepted) in [
-            ("https://localhost:7173", true),
-            ("null", false),
-            ("https://example.org", false),
-            ("http://localhost:7173", false),
-            ("https://localhost:7173/", false),
+        for origin in ["https://localhost:7173", "http://localhost:7173"] {
+            headers.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
+            assert!(same_host_origin(&headers));
+        }
+        for origin in [
+            "null",
+            "https://example.org",
+            "http://localhost:7174",
+            "https://localhost:7173/",
+            "https://localhost:7173/path",
+            "https://localhost:7173/?query=1",
+            "https://localhost:7173?query=1",
+            "https://user@localhost:7173",
+            "ws://localhost:7173",
         ] {
-            headers.insert(header::ORIGIN, HeaderValue::from_static(origin));
-            assert_eq!(same_origin(&headers, true), accepted);
+            headers.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
+            assert!(!same_host_origin(&headers), "accepted {origin}");
         }
         headers.remove(header::ORIGIN);
-        assert!(!same_origin(&headers, true));
+        assert!(!same_host_origin(&headers));
         headers.append(
             header::ORIGIN,
             HeaderValue::from_static("https://localhost:7173"),
@@ -393,14 +421,32 @@ mod tests {
             header::ORIGIN,
             HeaderValue::from_static("https://localhost:7173"),
         );
-        assert!(!same_origin(&headers, true));
-        for (origin, accepted) in [
-            ("http://localhost:7173", true),
-            ("https://localhost:7173", false),
-            ("http://example.org", false),
+        assert!(!same_host_origin(&headers));
+    }
+
+    #[test]
+    fn origin_host_and_default_ports_are_normalized() {
+        for (host, origin, accepted) in [
+            ("Example.COM", "https://example.com", true),
+            ("example.com", "https://example.com:443", true),
+            ("example.com:443", "https://example.com", true),
+            ("example.com", "http://example.com:80", true),
+            ("example.com:80", "http://example.com", true),
+            ("example.com:80", "https://example.com", false),
+            ("example.com", "https://example.com:8443", false),
+            ("example.com:443", "http://example.com", false),
+            ("[::1]", "https://[::1]", true),
+            ("[::1]:443", "https://[::1]", true),
+            ("[::1]", "https://[::1]:8443", false),
         ] {
-            headers.insert(header::ORIGIN, HeaderValue::from_static(origin));
-            assert_eq!(same_origin(&headers, false), accepted);
+            let mut headers = HeaderMap::new();
+            headers.insert(header::HOST, HeaderValue::from_str(host).unwrap());
+            headers.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
+            assert_eq!(
+                same_host_origin(&headers),
+                accepted,
+                "Host: {host}, Origin: {origin}"
+            );
         }
     }
 

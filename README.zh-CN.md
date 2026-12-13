@@ -67,7 +67,7 @@ apt 会显示并确认依赖安装计划。已经可连接的本地 OpenSSH 会�
 
 Pageway **不修改已有 OpenSSH 的认证、PAM、root 登录、主机密钥或防火墙策略**，也不会自动开放网页端口。请按你的网络规则允许连接设备访问默认网页端口 `7173`。
 
-首次安装自动创建 `/etc/pageway-ssh/environment`，默认网页监听为 `0.0.0.0:7173`，安装过程不询问网页端口。需要自定义时，在安装后编辑下方配置并重启服务；升级不会覆盖管理员修改。
+首次安装自动创建 `/etc/pageway-ssh/environment`，默认网页监听为 `0.0.0.0:7173`，安装过程不询问网页端口。服务操作完成后，安装器会重新读取当前环境配置，显示实际配置的监听地址、对应的直连或仅本机访问 URL、配置文件位置、重启命令和 Nginx 示例位置。使用回环监听时，其他设备应通过你的 Nginx HTTPS 地址访问。需要自定义监听时，在安装后编辑下方配置并重启服务；升级不会覆盖管理员修改，完成提示也会反映保留的现有配置，而不是首次安装默认值。
 
 有多个有效 SSH 监听端口时，安装器不会猜测使用哪个端口。可在安装前自行创建 `/etc/pageway-ssh/environment`，将示例中的 `2222` 替换为 OpenSSH 实际配置的端口：
 
@@ -83,6 +83,35 @@ PAGEWAY_SSH_PORT=2222
 在另一台设备的浏览器中打开被控机的局域网 IP 或主机名，加端口 `7173`。HTTP 和 HTTPS 共用这个端口；首次远程 HTTP 访问会询问如何信任本机证书，也可以选择继续使用 HTTP 受限模式。认证前仍需独立确认 SSH 主机密钥。
 
 > 不要把 Pageway SSH 端口直接暴露到公网。请在可信局域网或私网组网中使用，并限制可访问设备。网页没有独立登录保护，Linux 账户安全由原生 OpenSSH 负责。
+
+### 使用自有证书的 Nginx 反向代理
+
+安装包附带 `/usr/share/doc/pageway-ssh/examples/nginx.conf` 示例，不会自动启用，也不会修改或重载你的 Nginx。Nginx 与 Pageway 在同一台机器时，先让 Pageway 只监听回环地址：
+
+```ini
+PAGEWAY_LISTEN=127.0.0.1:7173
+```
+
+重启 Pageway，再把示例复制到 Nginx 站点配置，替换所有 `ssh.example.com` 和证书路径，建立站点软链接，验证完整配置通过后再重载：
+
+```bash
+sudo systemctl restart pageway-ssh.service
+sudo cp /usr/share/doc/pageway-ssh/examples/nginx.conf /etc/nginx/sites-available/pageway-ssh
+sudoedit /etc/nginx/sites-available/pageway-ssh
+sudo ln -s /etc/nginx/sites-available/pageway-ssh /etc/nginx/sites-enabled/pageway-ssh
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+示例由 Nginx 终止外部 HTTPS/WSS，再通过回环 HTTP/WS 连接 Pageway。按实际情况调整时，必须保留以下代理行为：
+
+- 转发原始 `Host`，包括非默认外部端口，不要改写 `Origin`。Pageway 比较 WebSocket Origin 与 `Host` 的主机名和有效端口；内部使用 HTTP 回源不代表浏览器使用 HTTP。
+- `/ssh` 按 WebSocket 转发，使用 HTTP/1.1 以及 `Upgrade`、`Connection` 请求头。示例同时覆盖 `/`、静态资源和 `/pageway/*`。
+- 使用独立域名或子域名的根路径。前端采用绝对路径，不支持挂载到 `/tools/ssh/` 之类的子路径。
+- 调大代理空闲超时，避免终端被中间层按时断开。CDN 和其他负载均衡器还有各自的 WebSocket 支持、超时和请求大小限制。
+- 按示例覆盖客户端提供的转发头。Pageway 当前不会信任 `Forwarded` 或 `X-Forwarded-Proto` 来绕过 Origin 校验。
+
+通过防火墙或回环监听限制对 TCP `7173` 的直接访问。Nginx HTTPS 只保护传输，不会增加独立的 Pageway 网页登录；如有需要，应增加网络 ACL 或合适的访问控制层，同时不要削弱原生 SSH 认证。示例中的 HTTP 到 HTTPS 跳转默认注释，因为 80 端口可能需要留给证书续期工具。
 
 ### HTTPS 首次授信
 
@@ -134,6 +163,8 @@ PAGEWAY_LISTEN=0.0.0.0:7173
 # 多个有效 SSH 监听端口时显式选择；仍只连接本机
 # PAGEWAY_SSH_PORT=22
 ```
+
+`0.0.0.0:7173` 是默认值，监听所有 IPv4 接口，供可信局域网或私网组网访问。`127.0.0.1:7173` 只接受同一台电脑发起的连接，适合 Nginx 同机反代。安装或升级不会替换已有文件，包括此前选择的地址或端口。
 
 修改后运行：
 

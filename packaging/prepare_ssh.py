@@ -392,7 +392,12 @@ def create_environment(listen):
     except FileExistsError:
         return
     with os.fdopen(descriptor, "w") as stream:
-        stream.write(f"# Pageway SSH service configuration. Existing files are never overwritten.\nPAGEWAY_LISTEN={listen}\n# PAGEWAY_SSH_PORT=22\n")
+        stream.write(f"# Pageway SSH service configuration. Existing files are never overwritten.\n"
+                     f"# 0.0.0.0 listens on all IPv4 interfaces; use 127.0.0.1 for same-host Nginx or local-only access.\n"
+                     f"PAGEWAY_LISTEN={listen}\n"
+                     f"# Nginx example: /usr/share/doc/pageway-ssh/examples/nginx.conf\n"
+                     f"# Preserve Host and forward WebSocket Upgrade/Connection for /ssh when using a proxy.\n"
+                     f"# PAGEWAY_SSH_PORT=22\n")
 
 
 def configure(system, debconf_start=False, start_approved=False):
@@ -410,12 +415,16 @@ def configure(system, debconf_start=False, start_approved=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configure", action="store_true", help="Maintainer-script configuration; never invokes apt")
+    parser.add_argument("--print-listen", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--debconf-start", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--start-approved", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     system = System()
     try:
-        if args.configure:
+        if args.print_listen:
+            listen, _ = settings(system)
+            print(listen)
+        elif args.configure:
             configure(system, debconf_start=args.debconf_start, start_approved=args.start_approved)
         else:
             preflight_platform(system)

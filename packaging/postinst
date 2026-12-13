@@ -32,6 +32,37 @@ case "$1" in
         action=start
         if [ -n "${2:-}" ]; then action=try-restart; fi
         deb-systemd-invoke "$action" pageway-ssh.service
+        listen=$(/usr/bin/python3 /usr/lib/pageway-ssh/prepare_ssh.py --print-listen)
+        printf '\nPageway SSH package configuration is complete.\nConfigured listener: %s\n' "$listen"
+        case "$listen" in
+            127.*|\[::1\]:*)
+                printf 'Local-only browser URL: http://%s/\n' "$listen"
+                printf 'Use your Nginx HTTPS address for remote browser access.\n'
+                ;;
+            0.0.0.0:*)
+                printf 'Direct browser URL: http://SERVER_ADDRESS:%s/ (replace SERVER_ADDRESS).\n' "${listen##*:}"
+                ;;
+            \[::\]:*)
+                printf 'Direct browser URL: http://[SERVER_IPV6_ADDRESS]:%s/ (replace SERVER_IPV6_ADDRESS).\n' "${listen##*:}"
+                ;;
+            *)
+                printf 'Direct browser URL: http://%s/\n' "$listen"
+                ;;
+        esac
+        cat <<'EOF'
+HTTP and HTTPS share this port; follow the first-trust prompt or use limited HTTP mode.
+Do not expose the Pageway port directly to the public Internet.
+
+Configuration: /etc/pageway-ssh/environment
+For same-host Nginx or local-only access, set:
+  PAGEWAY_LISTEN=127.0.0.1:7173
+Then apply changes with:
+  systemctl restart pageway-ssh.service
+
+Nginx example: /usr/share/doc/pageway-ssh/examples/nginx.conf
+A reverse proxy must preserve Host and forward WebSocket Upgrade/Connection for /ssh.
+The example is not enabled automatically; review it and configure Nginx yourself.
+EOF
         ;;
 esac
 exit 0
