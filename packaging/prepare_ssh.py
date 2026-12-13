@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Restricted Debian/Ubuntu preparation; all host effects go through System."""
+"""Debian-family preparation; all host effects go through System."""
 import argparse
 import ipaddress
 import json
@@ -182,9 +182,6 @@ def settings(system, requested_listen=None):
 def preflight_platform(system):
     if os.geteuid() != 0:
         raise PreparationError("Run the installer as root; the Pageway gateway runs as its dedicated unprivileged user.")
-    release = parse_environment(system.read("/etc/os-release"))
-    if (release.get("ID"), release.get("VERSION_ID")) not in (("debian", "12"), ("ubuntu", "24.04")):
-        raise PreparationError("Automatic preparation is restricted to Debian 12 / Ubuntu 24.04.")
     if system.run(["/usr/bin/dpkg", "--print-architecture"]).stdout.strip() != "amd64" or system.run(["/usr/bin/uname", "-m"]).stdout.strip() != "x86_64":
         raise PreparationError("Only amd64 packages are supported.")
     if not system.exists("/run/systemd/system") or system.read("/proc/1/comm").strip() != "systemd":
@@ -310,26 +307,39 @@ def ssh_configuration(system, requested_port):
     if requested_port is not None and requested_port not in ports:
         raise PreparationError("PAGEWAY_SSH_PORT is not present in the OpenSSH configuration.")
     if requested_port is None and len(ports) > 1:
-        raise PreparationError("Multiple configured SSH ports; set PAGEWAY_SSH_PORT explicitly.")
+        raise PreparationError("Multiple configured SSH ports; set PAGEWAY_SSH_PORT in /etc/pageway-ssh/environment and retry configuration.")
     return ports
+
+
+def detect_running_ssh(system, requested_port, service, activation):
+    active = service.get("ActiveState") == "active" or activation.get("ActiveState") == "active"
+    if not active:
+        for pid, name, _ in system.processes():
+            if name == "sshd" and system.executable(pid) == "/usr/sbin/sshd":
+                break
+        else:
+            return None
+    return system.detect(requested_port)
 
 
 def ensure_ssh(system, requested_port=None, allow_start=False, approve_start=None):
     service, activation = system.unit("ssh.service"), system.unit("ssh.socket")
+    # Reusing a verified listener is read-only; stock unit checks gate only automatic startup.
+    endpoint = detect_running_ssh(system, requested_port, service, activation)
+    if endpoint is not None:
+        return endpoint
     if not native_unit(system, "ssh.service", service):
         raise PreparationError("Native ssh.service is missing; install the native OpenSSH server package.")
     has_socket = native_unit(system, "ssh.socket", activation)
     ports = ssh_configuration(system, requested_port)
     # A dependency postinst may start OpenSSH while these checks are running.
     service, activation = system.unit("ssh.service"), system.unit("ssh.socket")
+    endpoint = detect_running_ssh(system, requested_port, service, activation)
+    if endpoint is not None:
+        return endpoint
     native_unit(system, "ssh.service", service)
     has_socket = native_unit(system, "ssh.socket", activation)
     reject_other_ssh(system, service)
-    if has_socket and activation.get("ActiveState") == "active":
-        # Banner verification may activate ssh.service; never enable/start it in parallel.
-        return system.detect(requested_port)
-    if service.get("ActiveState") == "active":
-        return system.detect(requested_port)
     if not allow_start:
         raise PreparationError("OpenSSH is not running; explicit confirmation is required before it can be started.")
     if service.get("ActiveState") != "inactive" or service.get("SubState") != "dead" or service.get("UnitFileState") not in ("enabled", "disabled"):

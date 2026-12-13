@@ -49,7 +49,7 @@ A disconnected session keeps its read-only history and shows an explicit reconne
 
 ## Requirements
 
-The first release targets **Debian 12 / Ubuntu 24.04, amd64, systemd**. Installation, upgrade, and removal have been tested on a real Debian 12 host; real-machine installation acceptance on Ubuntu 24.04 is still pending. Windows support is planned for a later release.
+Designed for **amd64 Debian-family Linux hosts using dpkg/apt, systemd, and native OpenSSH**. Installation checks these technical requirements rather than an OS-version allowlist. Installation, upgrade, and removal have been tested on a real Debian 12 host; other versions, including Debian 13 and Ubuntu 24.04, have not each received real-machine acceptance. Windows support is planned for a later release.
 
 The host needs Python 3.11 or newer. If native OpenSSH is missing, apt installs it after confirmation. Rust, Node.js, Zig, and build tools are not needed at runtime.
 
@@ -63,11 +63,20 @@ Download the amd64 `.deb` from [Releases](https://github.com/pageway/pageway-ssh
 sudo apt install ./pageway-ssh_1.0.1_amd64.deb
 ```
 
-apt displays and confirms the dependency plan. If native OpenSSH is missing, the DEB uses debconf to confirm its installation separately; an installed but inactive OpenSSH service also requires confirmation before it can be started. Installing or starting it may introduce a native SSH network listener, normally on TCP port 22. Masked services, custom administrator disabling mechanisms, port conflicts, and invalid configuration block installation rather than being forcibly overridden. A noninteractive environment without the required preseeded confirmations fails safely instead of silently installing or starting OpenSSH.
+apt displays and confirms the dependency plan. An already reachable local OpenSSH listener is reused after endpoint and SSH-banner verification, without requiring stock unit paths or fixed startup arguments, and without starting, restarting, or enabling it. If native OpenSSH is missing, the DEB uses debconf to confirm its installation separately; an installed but inactive OpenSSH service also requires confirmation before it can be started. Strict native-unit, configuration, and service-policy checks remain in that automatic-preparation path. Installing or starting OpenSSH may introduce a native SSH network listener, normally on TCP port 22. Masked services, custom administrator disabling mechanisms, port conflicts, and invalid configuration block automatic preparation rather than being forcibly overridden; they do not prevent reuse of a separately running, verified OpenSSH listener. A noninteractive environment without the required preseeded confirmations fails safely instead of silently installing or starting OpenSSH.
 
 Pageway **does not change existing OpenSSH authentication, PAM, root-login policy, host keys, or firewall rules**. It does not open the web port automatically. Allow the connecting devices to reach the default web port, `7173`, according to your network policy.
 
 First installation creates `/etc/pageway-ssh/environment` with the default web listener `0.0.0.0:7173`; the installer does not ask for a web port. To customize it, edit the configuration below after installation and restart the service. Upgrades never overwrite administrator changes.
+
+When multiple valid SSH listeners exist, the installer does not guess which one to use. You can create `/etc/pageway-ssh/environment` before installation, replacing `2222` in this example with a port actually configured for OpenSSH:
+
+```ini
+PAGEWAY_LISTEN=0.0.0.0:7173
+PAGEWAY_SSH_PORT=2222
+```
+
+An existing file is retained rather than overwritten with defaults. If installation has already stopped during configuration, add the file and run `sudo dpkg --configure -a` to continue.
 
 ## Connect
 

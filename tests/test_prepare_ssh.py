@@ -153,15 +153,17 @@ class FakeHostTests(unittest.TestCase):
 
 class PreparationTests(FakeHostTests):
     def test_supported_platforms_with_doubles_only(self):
-        for distribution, version in (("debian", "12"), ("ubuntu", "24.04")):
-            self.fake.files["/etc/os-release"] = f'ID={distribution}\nVERSION_ID="{version}"\n'
+        for release in ('ID=debian\nVERSION_ID="12"\n',
+                        'ID=debian\nVERSION_ID="13"\n',
+                        'ID=ubuntu\nVERSION_ID="22.04"\n',
+                        'ID=ubuntu\nVERSION_ID="24.04"\n',
+                        'ID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_ID="22"\n'):
+            self.fake.files["/etc/os-release"] = release
             prepare.preflight_platform(self.fake)
         self.assertEqual(mutations(self.fake), [])
 
-    def test_unsupported_platform_architecture_or_pid1_fails(self):
-        for release, arch, pid1 in (("ID=debian\nVERSION_ID=13", "amd64", "systemd"),
-                                    ("ID=ubuntu\nVERSION_ID=22.04", "amd64", "systemd"),
-                                    ("ID=debian\nVERSION_ID=12", "arm64", "systemd"),
+    def test_unsupported_architecture_or_pid1_fails(self):
+        for release, arch, pid1 in (("ID=debian\nVERSION_ID=12", "arm64", "systemd"),
                                     ("ID=debian\nVERSION_ID=12", "amd64", "init")):
             self.fake.files.update({"/etc/os-release": release, "/proc/1/comm": pid1})
             self.fake.architecture = arch
@@ -264,8 +266,6 @@ class PreparationTests(FakeHostTests):
         inactive["ControlGroup"] = ""
         self.fake.units["ssh.service"] = inactive
         self.fake.start_during_configuration = True
-        self.fake.process_rows = [(120, "sshd", "0::/system.slice/ssh.service\n")]
-        self.fake.executables[120] = "/usr/sbin/sshd"
         self.assertEqual(prepare.ensure_ssh(self.fake)["port"], 22)
         self.assertEqual(mutations(self.fake), [])
 
@@ -275,16 +275,36 @@ class PreparationTests(FakeHostTests):
         self.assertEqual(prepare.ensure_ssh(self.fake)["port"], 22)
         self.assertEqual(mutations(self.fake), [])
 
+    def test_running_openssh_does_not_require_stock_units_or_exclusive_installation(self):
+        self.fake.units["ssh.service"] = native("ssh.service", "active", "enabled") | {
+            "FragmentPath": "/etc/systemd/system/ssh.service",
+            "DropInPaths": "/etc/systemd/system/ssh.service.d/custom.conf",
+            "ExecStart": "{ path=/opt/sshd-wrapper ; argv[]=/opt/sshd-wrapper ; }",
+        }
+        self.fake.files["/etc/default/ssh"] = 'SSHD_OPTS="-o PermitRootLogin=no"'
+        self.fake.packages.add("dropbear-bin")
+        self.fake.ownership = False
+        self.assertEqual(prepare.ensure_ssh(self.fake)["port"], 22)
+        self.assertEqual(mutations(self.fake), [])
+
+    def test_running_openssh_under_custom_service_is_reused(self):
+        self.fake.units["ssh.service"] = {"LoadState": "not-found"}
+        self.fake.process_rows = [(7, "sshd", "0::/system.slice/custom-ssh.service\n")]
+        self.fake.executables[7] = "/usr/sbin/sshd"
+        self.fake.rows = 'LISTEN 0 128 127.0.0.1:22 0.0.0.0:* users:(("sshd",pid=7,fd=3))'
+        self.assertEqual(prepare.ensure_ssh(self.fake)["port"], 22)
+        self.assertEqual(mutations(self.fake), [])
+
     def test_authenticated_ssh_children_in_user_session_are_not_custom_daemons(self):
         self.fake.process_rows = [(120, "sshd", "0::/system.slice/ssh.service\n"),
                                   (121, "sshd", "0::/user.slice/user-1000.slice/session-621.scope\n")]
         self.fake.executables = {120: "/usr/sbin/sshd", 121: "/usr/sbin/sshd"}
         self.fake.rows = 'LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=120,fd=3))'
-        prepare.ensure_ssh(self.fake)
-        self.assertEqual(mutations(self.fake), [])
+        service = self.fake.units["ssh.service"]
+        prepare.reject_other_ssh(self.fake, service)
         self.fake.rows += '\nLISTEN 0 128 127.0.0.1:2222 0.0.0.0:* users:(("sshd",pid=121,fd=3))'
         with self.assertRaises(prepare.PreparationError):
-            prepare.ensure_ssh(self.fake)
+            prepare.reject_other_ssh(self.fake, service)
 
     def test_socket_activation_reused_without_service_start(self):
         self.fake.units["ssh.service"] = native("ssh.service")
@@ -328,6 +348,7 @@ class PreparationTests(FakeHostTests):
         self.assertFalse(mutations(self.fake))
 
     def test_masked_socket_is_not_bypassed(self):
+        self.fake.units["ssh.service"] = native("ssh.service")
         self.fake.units["ssh.socket"] = native("ssh.socket") | {"UnitFileState": "masked"}
         with self.assertRaises(prepare.PreparationError):
             prepare.ensure_ssh(self.fake, allow_start=True)
@@ -341,6 +362,7 @@ class PreparationTests(FakeHostTests):
         self.assertFalse(mutations(self.fake))
 
     def test_bad_ssh_config_disabled_marker_and_options_fail(self):
+        self.fake.units["ssh.service"] = native("ssh.service")
         self.fake.config_ok = False
         with self.assertRaises(prepare.PreparationError):
             prepare.ensure_ssh(self.fake, allow_start=True)
@@ -375,6 +397,8 @@ class PreparationTests(FakeHostTests):
         self.assertFalse(mutations(self.fake))
 
     def test_other_ssh_implementation_or_custom_service_fails(self):
+        self.fake.units["ssh.service"] = native("ssh.service")
+        self.fake.detect_error = True
         for name, executable, cgroup in (("dropbear", "/usr/sbin/dropbear", "/system.slice/dropbear.service"),
                                         ("sshd", "/usr/sbin/sshd", "/system.slice/custom.service"),
                                         ("sshd", "/tmp/sshd", "/system.slice/ssh.service")):
@@ -391,13 +415,15 @@ class PreparationTests(FakeHostTests):
     def test_external_only_and_ambiguous_config_do_not_get_rewritten(self):
         self.fake.config = "listenaddress 192.0.2.10:22\n"
         with self.assertRaisesRegex(prepare.PreparationError, "loopback"):
-            prepare.ensure_ssh(self.fake, allow_start=True)
+            prepare.ssh_configuration(self.fake, None)
         self.fake.config = "listenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:22022\n"
-        with self.assertRaisesRegex(prepare.PreparationError, "Multiple"):
-            prepare.ensure_ssh(self.fake, allow_start=True)
-        self.assertEqual(prepare.ensure_ssh(self.fake, 22022)["port"], 22022)
+        with self.assertRaises(prepare.PreparationError) as error:
+            prepare.ssh_configuration(self.fake, None)
+        self.assertIn("Multiple", str(error.exception))
+        self.assertIn("/etc/pageway-ssh/environment", str(error.exception))
+        self.assertEqual(prepare.ssh_configuration(self.fake, 22022), {22, 22022})
         with self.assertRaises(prepare.PreparationError):
-            prepare.ensure_ssh(self.fake, 2222)
+            prepare.ssh_configuration(self.fake, 2222)
         self.assertFalse(mutations(self.fake))
 
     def test_detection_failure_never_restarts_sshd(self):
@@ -438,12 +464,12 @@ class PreparationTests(FakeHostTests):
         self.assertFalse(mutations(self.fake))
 
     def test_generated_native_socket_dropin_is_verified(self):
-        self.fake.units["ssh.socket"] = native("ssh.socket", "active", "enabled") | {
+        unit = native("ssh.socket", "active", "enabled") | {
             "DropInPaths": "/run/systemd/generator/ssh.socket.d/addresses.conf"}
-        prepare.ensure_ssh(self.fake)
+        self.assertTrue(prepare.native_unit(self.fake, "ssh.socket", unit))
         self.fake.unsafe.add("/run/systemd/generator/ssh.socket.d/addresses.conf")
         with self.assertRaises(prepare.PreparationError):
-            prepare.ensure_ssh(self.fake)
+            prepare.native_unit(self.fake, "ssh.socket", unit)
 
     def test_proc_port_fallback_without_ss(self):
         system = prepare.System()
@@ -728,6 +754,9 @@ class PackagingTests(unittest.TestCase):
 
     def test_maintainer_scripts_manage_confirmation_and_purge_boundaries(self):
         scripts = {name: (PACKAGING / name).read_text() for name in ("config", "preinst", "postinst", "prerm", "postrm")}
+        for name in ("config", "preinst"):
+            self.assertNotIn("/etc/os-release", scripts[name])
+            self.assertNotIn("VERSION_ID", scripts[name])
         for text in scripts.values():
             commands = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
             self.assertNotIn("apt-get", commands)
