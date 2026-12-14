@@ -2,6 +2,14 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## [1.0.2] - 2026-12-14
+
+- Remove the Debian 12 / Ubuntu 24.04 installation allowlist that incorrectly blocked Debian 13. Installation now checks the actual amd64, dpkg/apt, systemd, Python 3.11+, and native OpenSSH requirements, while the documentation distinguishes technical support from real-machine acceptance coverage.
+- Reuse an already reachable local OpenSSH listener after endpoint and SSH-banner verification, including listeners managed by custom services or socket activation, without starting, restarting, enabling, or reconfiguring it. Strict native-unit and service-policy checks still govern automatic installation or startup, and `PAGEWAY_SSH_PORT` selects the intended listener when several are available.
+- Support Nginx terminating external HTTPS/WSS with an HTTP/WS loopback hop to Pageway. WebSocket Origin validation compares hostnames and effective ports independently of the backend TLS scheme, accepts normalized empty or root paths, and continues to reject cross-site authorities, mismatched ports, non-root paths, queries, userinfo, and malformed or repeated headers.
+- Ship an Nginx example at `/usr/share/doc/pageway-ssh/examples/nginx.conf`, covering original Host forwarding, WebSocket Upgrade/Connection, forwarding-header replacement, long-lived connection timeouts, optional HTTP-to-HTTPS redirection, and root-path deployment requirements.
+- Keep `0.0.0.0:7173` as the default listener. New environment files explain loopback and reverse-proxy settings, and successful installation or upgrade reads the retained configuration and prints the current listener, corresponding direct or local-only browser URL, restart command, and Nginx example location without overwriting administrator changes.
+
 ## [1.0.1] - 2026-12-04
 
 - Keep a fixed dark terminal palette. Light, dark, and system themes affect only the surrounding interface.

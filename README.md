@@ -60,7 +60,7 @@ Use a recent browser supporting WebAssembly, Web Workers, and WebSockets. System
 Download the amd64 `.deb` from [Releases](https://github.com/pageway/pageway-ssh/releases). Use the filename you downloaded; for example:
 
 ```bash
-sudo apt install ./pageway-ssh_1.0.1_amd64.deb
+sudo apt install ./pageway-ssh_1.0.2_amd64.deb
 ```
 
 apt displays and confirms the dependency plan. An already reachable local OpenSSH listener is reused after endpoint and SSH-banner verification, without requiring stock unit paths or fixed startup arguments, and without starting, restarting, or enabling it. If native OpenSSH is missing, the DEB uses debconf to confirm its installation separately; an installed but inactive OpenSSH service also requires confirmation before it can be started. Strict native-unit, configuration, and service-policy checks remain in that automatic-preparation path. Installing or starting OpenSSH may introduce a native SSH network listener, normally on TCP port 22. Masked services, custom administrator disabling mechanisms, port conflicts, and invalid configuration block automatic preparation rather than being forcibly overridden; they do not prevent reuse of a separately running, verified OpenSSH listener. A noninteractive environment without the required preseeded confirmations fails safely instead of silently installing or starting OpenSSH.

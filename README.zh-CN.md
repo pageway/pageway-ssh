@@ -60,7 +60,7 @@
 从[发布页](https://github.com/pageway/pageway-ssh/releases)下载 amd64 的 `.deb` 安装包。按实际下载的文件名安装，例如：
 
 ```bash
-sudo apt install ./pageway-ssh_1.0.1_amd64.deb
+sudo apt install ./pageway-ssh_1.0.2_amd64.deb
 ```
 
 apt 会显示并确认依赖安装计划。已经可连接的本地 OpenSSH 会经过端点和 SSH banner 验证后直接复用，不要求发行版原始 unit 路径或固定启动参数，也不会启动、重启或启用它。缺少原生 OpenSSH 时，DEB 会通过 debconf 单独确认安装；已有但尚未启动的 OpenSSH 也需要确认后才能启动，此时保留严格的原生 unit、配置和服务策略检查。安装或启动它可能新增原生 SSH 网络监听，通常为 TCP 22。已被屏蔽的服务、管理员自定义停用方式、端口冲突或异常配置会阻止自动准备，不会被强制覆盖；这不影响复用一个独立运行且验证通过的 OpenSSH。非交互环境没有预置所需确认时会安全失败，不会静默安装或启动 OpenSSH。

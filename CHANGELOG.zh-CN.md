@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) | **简体中文**
 
+## [1.0.2] - 2026-12-14
+
+- 移除仅允许 Debian 12 / Ubuntu 24.04 的安装白名单，修复 Debian 13 因此被错误阻止安装的问题。现在按 amd64、dpkg/apt、systemd、Python 3.11+ 和原生 OpenSSH 等实际技术条件检查，文档分别说明技术准入与实机验收范围。
+- 对已经可连接的本地 OpenSSH，在端点和 SSH banner 验证后直接复用，包括由自定义服务或 socket 激活管理的监听；不会启动、重启、启用或重新配置它。自动安装或启动仍受严格的原生 unit 和服务策略检查，多个候选监听可通过 `PAGEWAY_SSH_PORT` 显式选择。
+- 支持由 Nginx 终止外部 HTTPS/WSS，再通过回环 HTTP/WS 连接 Pageway。WebSocket Origin 校验按主机名和有效端口比较，不再受回源 TLS 状态影响；接受规范化空路径或根路径，继续拒绝跨站、端口不符、非根路径、查询、userinfo、非法或重复请求头。
+- DEB 内置 `/usr/share/doc/pageway-ssh/examples/nginx.conf` 示例，覆盖原始 Host、WebSocket Upgrade/Connection、转发头覆盖、长连接超时、可选 HTTP 到 HTTPS 跳转及根路径部署要求。
+- 默认监听仍为 `0.0.0.0:7173`。新环境文件增加回环和反代配置提示；安装或升级成功后读取保留的现有配置，显示当前监听地址、对应的直连或仅本机访问 URL、重启命令和 Nginx 示例位置，不覆盖管理员修改。
+
 ## [1.0.1] - 2026-12-04
 
 - 终端默认使用固定深色配色，浅色、深色和跟随系统主题只影响外围界面。

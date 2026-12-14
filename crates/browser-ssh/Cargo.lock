@@ -856,7 +856,7 @@ dependencies = [
 
 [[package]]
 name = "pageway-ssh-web"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "console_error_panic_hook",
  "getrandom 0.2.17",
